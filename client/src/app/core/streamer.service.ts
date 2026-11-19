@@ -56,6 +56,12 @@ export class StreamerService {
   /** The account's limits; null for the admin. */
   readonly limits = signal<Limits | null>(null);
   readonly changingSource = signal(false);
+  /** What the browser is encoding with while live. hardware: true/false when it can tell, null when it cannot. */
+  readonly encoder = signal<{ name: string; hardware: boolean | null } | null>(null);
+  /** Before going live: whether the browser reports hardware encoding for the chosen codec and size (null = unknown). */
+  readonly hardwareSupport = signal<boolean | null>(null);
+  /** The browser is encoding in software (live), or says it would (before going live): some options may not work. */
+  readonly softwareEncoding = computed(() => (this.state() === 'live' ? this.encoder()?.hardware === false : this.state() === 'idle' && this.hardwareSupport() === false));
   /** The stream settings. The ones that can change live reach the running encoder as they change. */
   readonly settings = signal<StreamSettings>({ ...DEFAULT_SETTINGS });
   /** Another tab asked to change the screen. Only this tab can open the picker, so it shows a button for it. */
@@ -114,7 +120,33 @@ export class StreamerService {
         this.applyTimer = setTimeout(() => void this.applyLive(cur), 150);
       });
     });
+    // Ask the browser whether it can encode the chosen codec and size in hardware (so the studio can warn before going live).
+    effect(() => {
+      const s = this.settings();
+      if (!untracked(() => this.settingsReady)) return;
+      untracked(() => {
+        clearTimeout(this.probeTimer);
+        this.probeTimer = setTimeout(() => void this.probeHardware(s), 400);
+      });
+    });
     this.startControlHost();
+  }
+
+  private probeTimer?: ReturnType<typeof setTimeout>;
+
+  private async probeHardware(s: StreamSettings): Promise<void> {
+    try {
+      const caps = (navigator as any).mediaCapabilities;
+      if (!caps?.encodingInfo) return this.hardwareSupport.set(null);
+      const height = s.height > 0 ? s.height : 1080;
+      const info = await caps.encodingInfo({
+        type: 'webrtc',
+        video: { contentType: `video/${s.codec === 'h264' ? 'H264' : s.codec.toUpperCase()}`, width: Math.round((height * 16) / 9), height, bitrate: Math.round(s.bitrateMbps * 1_000_000), framerate: s.fps },
+      });
+      this.hardwareSupport.set(info?.supported === false ? null : typeof info?.powerEfficient === 'boolean' ? info.powerEfficient : null);
+    } catch {
+      this.hardwareSupport.set(null);
+    }
   }
 
   patch(values: Partial<StreamSettings>): void {
@@ -403,6 +435,7 @@ export class StreamerService {
     this.changingSource.set(false);
     this.preview.set(null);
     this.stats.set(null);
+    this.encoder.set(null);
     this.source.set(null);
     this.hasAudio.set(false);
     this.changeRequested.set(false);
@@ -757,6 +790,7 @@ export class StreamerService {
       const bitrateKbps = this.lastStatsAt ? ((bytes - this.lastBytes) * 8) / (now - this.lastStatsAt) : 0;
       this.lastBytes = bytes;
       this.lastStatsAt = now;
+      this.encoder.set({ name: String(top.encoderImplementation ?? ''), hardware: classifyEncoder(top.encoderImplementation, top.powerEfficientEncoder) });
       const reason = top.qualityLimitationReason as string | undefined;
       this.stats.set({
         bitrateKbps: Math.max(0, Math.round(bitrateKbps)),
@@ -843,4 +877,16 @@ export class StreamerService {
     const all = await navigator.mediaDevices.enumerateDevices();
     return all.filter((d) => d.kind === 'audioinput' && d.deviceId !== 'default' && d.deviceId !== 'communications');
   }
+}
+
+/**
+ * Whether the encoder a stream is using is hardware. Chrome reports `powerEfficientEncoder`; otherwise the encoder's name tells
+ * (libvpx, OpenH264, libaom are software; MediaFoundation, VideoToolbox, VAAPI, NVENC and the like are hardware).
+ */
+function classifyEncoder(name: unknown, powerEfficient: unknown): boolean | null {
+  if (typeof powerEfficient === 'boolean') return powerEfficient;
+  const n = String(name ?? '');
+  if (/libvpx|openh264|libaom|svt|software/i.test(n)) return false;
+  if (/mediafoundation|videotoolbox|vaapi|nvenc|nvidia|amf|qsv|mft|hardware|externalencoder/i.test(n)) return true;
+  return null;
 }

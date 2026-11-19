@@ -659,4 +659,7 @@ export const PT: Record<string, string> = {
   'Technical details about the player (connection, video state, recent events) are attached to help find the problem.': 'Detalhes técnicos do player (conexão, estado do vídeo, eventos recentes) são enviados junto para ajudar a achar o problema.',
   'Technical details': 'Detalhes técnicos',
   'Copy': 'Copiar',
+  'Hardware encoding is not active.': 'A codificação por hardware não está ativa.',
+  'The video is encoded by the processor, so a high resolution, frame rate or bitrate can stutter, and some options may not work. Choose H.264, update your graphics driver, or turn on "Use graphics acceleration when available" in the browser settings.': 'O vídeo é codificado pelo processador, então resolução, taxa de quadros ou bitrate altos podem travar, e algumas opções podem não funcionar. Escolha H.264, atualize o driver de vídeo ou ative "Usar aceleração gráfica quando disponível" nas configurações do navegador.',
+  'Encoder:': 'Codificador:',
 };

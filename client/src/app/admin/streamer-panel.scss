@@ -256,3 +256,22 @@ label small {
     min-width: 220px;
   }
 }
+
+.hwwarn {
+  margin: 0.8rem 0 0;
+  padding: 0.6rem 0.9rem;
+  border-radius: 10px;
+  border: 1px solid var(--warn);
+  background: rgba(253, 176, 34, 0.12);
+  color: var(--warn);
+  font-size: 0.9rem;
+  b {
+    display: block;
+    margin-bottom: 0.15rem;
+  }
+  small {
+    display: block;
+    margin-top: 0.25rem;
+    opacity: 0.8;
+  }
+}

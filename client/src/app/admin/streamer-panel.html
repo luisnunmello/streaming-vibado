@@ -55,6 +55,15 @@
       @if (!secure) {
         <p class="error">{{ 'Screen capture needs HTTPS (or localhost) and a desktop Chromium-based browser.' | t }}</p>
       }
+      @if (s.softwareEncoding()) {
+        <div class="hwwarn" role="alert">
+          <b>{{ 'Hardware encoding is not active.' | t }}</b>
+          {{ 'The video is encoded by the processor, so a high resolution, frame rate or bitrate can stutter, and some options may not work. Choose H.264, update your graphics driver, or turn on "Use graphics acceleration when available" in the browser settings.' | t }}
+          @if (s.encoder()?.name; as impl) {
+            <small>{{ 'Encoder:' | t }} {{ impl }}</small>
+          }
+        </div>
+      }
       @if (s.error(); as e) {
         <p class="error">{{ e }}</p>
       }
