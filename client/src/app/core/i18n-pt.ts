@@ -180,6 +180,7 @@ export const PT: Record<string, string> = {
 
   // ---- lobbies
   'There are no public rooms yet.': 'Ainda não há salas públicas.',
+  'No other public rooms right now.': 'Nenhuma outra sala pública no momento.',
   'by {name}': 'por {name}',
   '{n} watching': '{n} assistindo',
   '{name}\'s room': 'Sala de {name}',
@@ -520,6 +521,8 @@ export const PT: Record<string, string> = {
   'This page controls your studio tab.': 'Esta página controla a aba do seu estúdio.',
   'asks that tab, where you click once to pick the new screen.': 'pede a essa aba, onde você clica uma vez para escolher a nova tela.',
   'Click to unmute': 'Clique para ativar o som',
+  'Click to play': 'Clique para assistir',
+  'The browser refused the new frame rate or resolution for this capture; it keeps the previous one.': 'O navegador recusou a nova taxa de quadros ou resolução para esta captura; ela mantém a anterior.',
   'Stream is offline': 'A transmissão está offline',
   'It will start playing automatically when the broadcast begins.': 'Ela começará a tocar automaticamente quando a transmissão começar.',
   'You are not streaming right now.': 'Você não está transmitindo agora.',

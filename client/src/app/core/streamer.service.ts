@@ -47,6 +47,8 @@ export class StreamerService {
   readonly error = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
   readonly viewers = signal(0);
+  /** Who is watching (names come a moment after the count; capped at 200 by the server). */
+  readonly viewerList = signal<{ count: number; names: string[] }>({ count: 0, names: [] });
   readonly preview = signal<MediaStream | null>(null);
   readonly stats = signal<StreamStats | null>(null);
   /** Native size of the captured surface. */
@@ -237,6 +239,7 @@ export class StreamerService {
         this.viewers.set(n);
         if (this.state() === 'live') this.sound.play(n > before ? 'viewerJoin' : n < before ? 'viewerLeave' : 'viewerJoin');
       }),
+      this.sig.on<{ count: number; names: string[] }>('viewers', (v) => this.viewerList.set(v)),
       // The studio was moved to another window: this one stops and lets go of the room.
       this.sig.on('ownerTaken', () => {
         this.error.set('This studio was moved to another window.');
@@ -367,6 +370,7 @@ export class StreamerService {
     this.settingsReady = false;
     this.changeRequested.set(false);
     this.viewers.set(0);
+    this.viewerList.set({ count: 0, names: [] });
     this.room.set(null);
     this.limits.set(null);
     this.error.set(null);
@@ -716,7 +720,14 @@ export class StreamerService {
         this.appliedFps = s.fps;
         // applyConstraints replaces the whole set, so the size caps must be sent again,
         // and we must wait for it before reading the (possibly changed) source size.
-        await video.applyConstraints(this.captureConstraints(s.fps, s.height)).catch(() => undefined);
+        try {
+          await video.applyConstraints(this.captureConstraints(s.fps, s.height));
+        } catch (e) {
+          // Not applied: forget it so the next change tries again, and tell the streamer.
+          console.warn('Could not change the capture frame rate / size', e);
+          this.appliedFps = this.appliedHeight = 0;
+          this.notice.set('The browser refused the new frame rate or resolution for this capture; it keeps the previous one.');
+        }
       }
       this.updateSource(video);
     }
