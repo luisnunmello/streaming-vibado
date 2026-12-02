@@ -200,8 +200,9 @@ function buildAnswer(transport: types.WebRtcTransport, offer: sdpTransform.Sessi
     msidSemantic: offer.msidSemantic,
     iceUfrag: transport.iceParameters.usernameFragment,
     icePwd: transport.iceParameters.password,
-    // mediasoup is ICE-controlled, hence the DTLS server; OBS answers as the client (active).
-    setup: 'passive',
+    // mediasoup becomes the DTLS client when the remote role is 'auto' (WebRtcTransport::Connect),
+    // so the answer says 'active' and OBS takes the passive (server) role.
+    setup: transport.dtlsParameters.role === 'server' ? 'passive' : 'active',
     fingerprint: { type: fp.algorithm, hash: fp.value },
     connection: { version: 4, ip: '0.0.0.0' },
     candidates: transport.iceCandidates.map((c) => ({

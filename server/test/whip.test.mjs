@@ -145,8 +145,8 @@ describe('OBS WHIP ingest', () => {
     sessionUrl = res.headers.get('location');
     assert.ok(sessionUrl && /\/whip\/.+/.test(sessionUrl), 'a Location for the session');
 
-    // Local DTLS/ICE (not the offer's), passive role, our candidates.
-    assert.match(sdp, /a=setup:passive/);
+    // Local DTLS/ICE (not the offer's), our candidates, mediasoup as the DTLS client (active).
+    assert.match(sdp, /a=setup:active/);
     assert.match(sdp, /a=fingerprint:SHA-256/i);
     assert.doesNotMatch(sdp, /AA:BB:CC:DD:EE:FF/);
     assert.match(sdp, /a=ice-ufrag:/);
