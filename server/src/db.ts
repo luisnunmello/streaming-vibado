@@ -212,6 +212,19 @@ if (version < 10) {
   `);
 }
 
+if (version < 11) {
+  // One WHIP ingest key per room: lets OBS stream into the room. Only a hash of the key is stored.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS ingest_keys (
+      room_id    TEXT PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      hint       TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    PRAGMA user_version = 11;
+  `);
+}
+
 export function all<T>(sql: string, ...params: SQLInputValue[]): T[] {
   return db.prepare(sql).all(...params) as T[];
 }

@@ -15,7 +15,15 @@ import type { Sfu } from './sfu.js';
 type Ack = (res: { ok: true; [k: string]: unknown } | { ok: false; error: string }) => void;
 
 /** Errors safe to show to the client (as opposed to unexpected internal errors). */
-class ClientError extends Error {}
+export class ClientError extends Error {
+  constructor(
+    message: string,
+    /** HTTP status the WHIP endpoint should use; the socket path only shows the message. */
+    readonly status = 400,
+  ) {
+    super(message);
+  }
+}
 
 interface TrackedTransport {
   transport: types.WebRtcTransport;
@@ -48,12 +56,15 @@ export interface Peer {
   consumers: Map<string, ConsumerInfo>;
 }
 
+/** Who owns a room's stream: a browser studio (socket) or OBS over WHIP (a session with no socket). */
+export type OwnerRef = { kind: 'socket'; socketId: string } | { kind: 'whip'; sessionId: string };
+
 export interface RoomRuntime {
   room: Room;
   router: types.Router;
   producers: Map<string, types.Producer>;
   viewerIds: Set<string>;
-  ownerSocketId: string | null;
+  owner: OwnerRef | null;
   startedAt: number | null;
   idleSince: number | null;
   endTimer?: ReturnType<typeof setTimeout>;
@@ -332,39 +343,11 @@ export class LiveService {
 
     on('produce', async ({ transportId, kind, rtpParameters, appData }) => {
       const rt = needOwner();
-      if (kind !== 'video' && kind !== 'audio') throw new ClientError('Invalid kind');
-      if ([...rt.producers.values()].some((p) => p.kind === kind)) throw new ClientError(`This room already has a ${kind} stream`);
-      const user = rt.room.ownerId === null ? null : getUser(rt.room.ownerId);
-      if (rt.room.ownerId !== null && user?.status !== 'active') throw new ClientError('Account disabled');
-      if (rt.room.ownerId !== null && user?.restricted) throw new ClientError('Your account is restricted');
-      if (kind === 'audio' && user && !user.limits.allowAudio) throw new ClientError('Audio is not allowed for your account');
-      if (kind === 'video') this.checkCanStart(rt, user?.limits ?? null, user?.id ?? null);
-
-      const producer = await transportOf(transportId).produce({
-        kind,
-        rtpParameters,
-        appData: { source: typeof appData?.source === 'string' ? appData.source.slice(0, 20) : kind },
-      });
+      const source = typeof appData?.source === 'string' ? appData.source : kind;
+      const producer = await this.createProducer(rt, transportOf(transportId), kind, rtpParameters, source);
       peer.producers.set(producer.id, producer);
-      rt.producers.set(producer.id, producer);
-      const gone = () => {
-        peer.producers.delete(producer.id);
-        if (!rt.producers.delete(producer.id)) return;
-        this.io.to(`v:${rt.room.id}`).emit('producerClosed', { producerId: producer.id });
-        if (!this.isLive(rt)) this.onStreamStopped(rt);
-        this.broadcastState(rt);
-        this.maybeDestroy(rt);
-      };
-      producer.on('transportclose', gone);
-      producer.on('@close', gone);
-
-      if (kind === 'video') {
-        rt.startedAt = Date.now();
-        rt.idleSince = rt.viewerIds.size === 0 ? Date.now() : null;
-        this.scheduleTimeLimit(rt, user?.limits.maxStreamMinutes ?? 0);
-      }
-      this.io.to(`v:${rt.room.id}`).emit('newProducer', { producerId: producer.id, kind });
-      this.broadcastState(rt);
+      producer.on('@close', () => peer.producers.delete(producer.id));
+      producer.on('transportclose', () => peer.producers.delete(producer.id));
       return { id: producer.id };
     });
 
@@ -478,7 +461,7 @@ export class LiveService {
         router: await this.sfu.createRouter(),
         producers: new Map(),
         viewerIds: new Set(),
-        ownerSocketId: null,
+        owner: null,
         startedAt: null,
         idleSince: null,
         perViewerBps: 0,
@@ -492,19 +475,26 @@ export class LiveService {
     rt.room = room;
 
     if (owner) {
-      if (rt.ownerSocketId && rt.ownerSocketId !== peer.socket.id) {
-        const old = this.peers.get(rt.ownerSocketId);
-        if (!d.takeover || !old) {
+      const current = rt.owner;
+      if (current && (current.kind !== 'socket' || current.socketId !== peer.socket.id)) {
+        if (!d.takeover) {
           this.maybeDestroy(rt);
           throw new ClientError('This room is already open in another window');
         }
-        // Move the studio here: the other window is told, its stream stops and it lets go of the room.
-        // (the new owner is set first so the room is not torn down while the old window lets go)
-        rt.ownerSocketId = peer.socket.id;
-        old.socket.emit('ownerTaken');
-        this.leaveRoom(old);
+        // Move the studio here: the other window (or OBS) is told, its stream stops and it lets go of the room.
+        // (the new owner is set first so the room is not torn down while the old one lets go)
+        rt.owner = { kind: 'socket', socketId: peer.socket.id };
+        if (current.kind === 'whip') {
+          this.endWhip(rt, current.sessionId);
+        } else {
+          const old = this.peers.get(current.socketId);
+          if (old) {
+            old.socket.emit('ownerTaken');
+            this.leaveRoom(old);
+          }
+        }
       }
-      rt.ownerSocketId = peer.socket.id;
+      rt.owner = { kind: 'socket', socketId: peer.socket.id };
       peer.socket.join(`o:${room.id}`);
     } else {
       const maxViewers = ownerUser ? ownerUser.limits.maxViewersPerRoom : Infinity;
@@ -584,8 +574,8 @@ export class LiveService {
     if (rt) {
       peer.socket.leave(`v:${rt.room.id}`);
       peer.socket.leave(`o:${rt.room.id}`);
-      if (peer.isOwner && rt.ownerSocketId === peer.socket.id) {
-        rt.ownerSocketId = null;
+      if (peer.isOwner && rt.owner?.kind === 'socket' && rt.owner.socketId === peer.socket.id) {
+        rt.owner = null;
         // a guest leaving does not mean the owner is offline
         if (peer.principal?.role !== 'guest') this.scheduleOwnerGone(rt.room.id);
       }
@@ -606,7 +596,7 @@ export class LiveService {
     setTimeout(() => {
       const room = getRoomById(roomId);
       if (!room || room.visibility !== 'public' || room.slug === 'main') return;
-      if (this.runtimes.get(roomId)?.ownerSocketId) return; // the owner came back
+      if (this.runtimes.get(roomId)?.owner) return; // the owner came back
       this.closeRoom(roomId, 'The owner went offline, so this public room was removed');
       deleteRoom(roomId);
     }, graceMs).unref();
@@ -624,7 +614,7 @@ export class LiveService {
 
   private maybeDestroy(rt: RoomRuntime): void {
     if (this.runtimes.get(rt.room.id) !== rt) return;
-    if (rt.viewerIds.size > 0 || rt.ownerSocketId || this.isLive(rt)) return;
+    if (rt.viewerIds.size > 0 || rt.owner || this.isLive(rt)) return;
     clearTimeout(rt.endTimer);
     rt.router.close();
     this.runtimes.delete(rt.room.id);
@@ -658,6 +648,140 @@ export class LiveService {
     if (liveRooms >= limits.maxStreams) throw new ClientError(`You can only stream in ${limits.maxStreams} room(s) at the same time`);
     if (limits.monthlyGb > 0 && monthlyBytes(userId) >= limits.monthlyGb * 1e9) throw new ClientError('Your monthly traffic quota is used up');
     if (!this.budget.admitStream(limits.maxBitrateMbps * 1e6)) throw new ClientError('The server cannot take another stream right now. Please try again later.');
+  }
+
+  // ------------------------------------------------------------------ producers (browser studio and OBS)
+
+  /**
+   * Creates a producer for the room's owner and wires its lifecycle. Shared by the browser studio and OBS,
+   * so both obey the same limits and tear down the same way.
+   */
+  private async createProducer(
+    rt: RoomRuntime,
+    transport: types.WebRtcTransport,
+    kind: 'audio' | 'video',
+    rtpParameters: types.RtpParameters,
+    source: string,
+  ): Promise<types.Producer> {
+    if (kind !== 'video' && kind !== 'audio') throw new ClientError('Invalid kind');
+    if ([...rt.producers.values()].some((p) => p.kind === kind)) throw new ClientError(`This room already has a ${kind} stream`);
+    const user = rt.room.ownerId === null ? null : getUser(rt.room.ownerId);
+    if (rt.room.ownerId !== null && user?.status !== 'active') throw new ClientError('Account disabled', 403);
+    if (rt.room.ownerId !== null && user?.restricted) throw new ClientError('Your account is restricted', 403);
+    if (kind === 'audio' && user && !user.limits.allowAudio) throw new ClientError('Audio is not allowed for your account', 403);
+    if (kind === 'video') this.checkCanStart(rt, user?.limits ?? null, user?.id ?? null);
+
+    const producer = await transport.produce({ kind, rtpParameters, appData: { source: source.slice(0, 20) } });
+    rt.producers.set(producer.id, producer);
+    const gone = () => {
+      if (!rt.producers.delete(producer.id)) return;
+      this.io.to(`v:${rt.room.id}`).emit('producerClosed', { producerId: producer.id });
+      if (!this.isLive(rt)) this.onStreamStopped(rt);
+      this.broadcastState(rt);
+      this.maybeDestroy(rt);
+    };
+    producer.on('transportclose', gone);
+    producer.on('@close', gone);
+
+    if (kind === 'video') {
+      rt.startedAt = Date.now();
+      rt.idleSince = rt.viewerIds.size === 0 ? Date.now() : null;
+      this.scheduleTimeLimit(rt, user?.limits.maxStreamMinutes ?? 0);
+    }
+    this.io.to(`v:${rt.room.id}`).emit('newProducer', { producerId: producer.id, kind });
+    this.broadcastState(rt);
+    return producer;
+  }
+
+  // ------------------------------------------------------------------ OBS (WHIP) ingest
+
+  /**
+   * Claims the room for a WHIP ingest session: validates the owner and creates the send transport on the
+   * shared WebRTC server. Rejects when the room already has an owner (a studio window or another OBS stream).
+   */
+  async openWhip(room: Room, sessionId: string): Promise<{ rt: RoomRuntime; transport: types.WebRtcTransport }> {
+    const user = room.ownerId === null ? null : getUser(room.ownerId);
+    if (room.ownerId !== null) {
+      if (!user || user.status !== 'active') throw new ClientError('Account disabled', 403);
+      if (user.restricted) throw new ClientError('Your account is restricted', 403);
+    }
+
+    let rt = this.runtimes.get(room.id);
+    if (!rt) {
+      rt = {
+        room,
+        router: await this.sfu.createRouter(),
+        producers: new Map(),
+        viewerIds: new Set(),
+        owner: null,
+        startedAt: null,
+        idleSince: null,
+        perViewerBps: 0,
+        egressBps: 0,
+        ingressBps: 0,
+        viewerTransports: new Map(),
+        ownerTransports: new Map(),
+      };
+      this.runtimes.set(room.id, rt);
+    }
+    rt.room = room;
+    if (rt.owner) throw new ClientError('This room is already open in another window or streaming', 409);
+    if (this.isLive(rt)) throw new ClientError('This room is already streaming', 409);
+
+    const transport = await rt.router.createWebRtcTransport({
+      webRtcServer: this.sfu.webRtcServer,
+      enableUdp: true,
+      enableTcp: true,
+      preferUdp: true,
+      initialAvailableOutgoingBitrate: config.rtc.initialOutgoingBitrate,
+      appData: { whipSessionId: sessionId },
+    });
+    // Same hard cap as the studio's send transport.
+    const cap = user ? Math.round(user.limits.maxBitrateMbps * 1.7e6 + 0.3e6) : config.rtc.maxIncomingBitrate;
+    await transport.setMaxIncomingBitrate(cap);
+
+    const runtime = rt;
+    runtime.ownerTransports.set(transport.id, { transport, lastBytes: 0 });
+    transport.on('@close', () => {
+      runtime.ownerTransports.delete(transport.id);
+      if (runtime.owner?.kind === 'whip' && runtime.owner.sessionId === sessionId) {
+        runtime.owner = null;
+        this.scheduleOwnerGone(room.id);
+        this.maybeDestroy(runtime);
+      }
+    });
+    runtime.owner = { kind: 'whip', sessionId };
+    return { rt: runtime, transport };
+  }
+
+  /** Produces OBS's video/audio on its transport, obeying the same limits as the studio. */
+  createWhipProducer(rt: RoomRuntime, transport: types.WebRtcTransport, sessionId: string, kind: 'audio' | 'video', rtpParameters: types.RtpParameters): Promise<types.Producer> {
+    if (rt.owner?.kind !== 'whip' || rt.owner.sessionId !== sessionId) return Promise.reject(new ClientError('Not authorized', 409));
+    return this.createProducer(rt, transport, kind, rtpParameters, 'obs');
+  }
+
+  /** Ends a WHIP session's stream by closing its transport (the producers and the owner follow). */
+  endWhip(rt: RoomRuntime, sessionId: string): void {
+    const t = [...rt.ownerTransports.values()].find((tr) => (tr.transport.appData as Record<string, unknown>)?.['whipSessionId'] === sessionId);
+    t?.transport.close();
+  }
+
+  /** Ends the room's OBS stream if OBS is the owner (its ingest key was revoked or changed). */
+  stopWhipStream(roomId: string, _reason: string): void {
+    const rt = this.runtimes.get(roomId);
+    if (!rt || rt.owner?.kind !== 'whip') return;
+    this.endWhip(rt, rt.owner.sessionId);
+  }
+
+  /** Ends a WHIP session given its id (the client sent DELETE). Returns false if it is gone. */
+  endWhipSession(sessionId: string): boolean {
+    for (const rt of this.runtimes.values()) {
+      if (rt.owner?.kind === 'whip' && rt.owner.sessionId === sessionId) {
+        this.endWhip(rt, sessionId);
+        return true;
+      }
+    }
+    return false;
   }
 
   private applyLayers(peer: Peer, ci: ConsumerInfo): void {

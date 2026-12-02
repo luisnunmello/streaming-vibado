@@ -46,6 +46,7 @@ import { notifyAdmin } from './notify.js';
 import { APP_VERSION } from './version.js';
 import { checkNewPassword } from './password.js';
 import { autoRoomName, countRooms, createRoom, deleteRoom, getRoomById, getRoomBySlug, listPublicRooms, listRooms, updateRoom, type Room } from './rooms.js';
+import { ingestKeyInfo, issueIngestKey, revokeIngestKey } from './ingest.js';
 import { setPassword as setMasterPassword, verifyPassword as verifyMasterPassword } from './settings.js';
 
 type Handler = (req: Request, res: Response) => unknown | Promise<unknown>;
@@ -490,6 +491,41 @@ ${String(req.body?.text ?? '').trim().slice(0, 600)}`);
       const room = manageable(res, String(req.params['id']));
       const rt = live.runtimes.get(room.id);
       if (rt && live.isLive(rt)) live.endStream(rt, principalOf(res).role === 'admin' && room.ownerId !== null ? 'The admin stopped this stream' : 'Stream stopped');
+      res.json({ ok: true });
+    }),
+  );
+
+  // ---------------------------------------------------------------- OBS (WHIP) ingest key
+
+  api.get(
+    '/rooms/:id/ingest',
+    requireAuth,
+    wrap((req, res) => {
+      const room = manageable(res, String(req.params['id']));
+      const info = ingestKeyInfo(room.id);
+      res.json(info ? { hasKey: true, hint: info.hint, createdAt: info.createdAt } : { hasKey: false });
+    }),
+  );
+
+  api.post(
+    '/rooms/:id/ingest',
+    requireAuth,
+    wrap((req, res) => {
+      const room = manageable(res, String(req.params['id']));
+      const { key, hint } = issueIngestKey(room.id);
+      // The old key is dead: end any OBS stream it was feeding.
+      live.stopWhipStream(room.id, 'The OBS stream key was changed');
+      res.status(201).json({ key, hint });
+    }),
+  );
+
+  api.delete(
+    '/rooms/:id/ingest',
+    requireAuth,
+    wrap((req, res) => {
+      const room = manageable(res, String(req.params['id']));
+      revokeIngestKey(room.id);
+      live.stopWhipStream(room.id, 'The OBS stream key was revoked');
       res.json({ ok: true });
     }),
   );

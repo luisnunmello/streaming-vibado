@@ -14,6 +14,7 @@ import { revokeGuestSessions } from './auth.js';
 import { dueInvites, markEnded } from './invites.js';
 import { startAppealReminders } from './notify.js';
 import { startSfu } from './sfu.js';
+import { handleWhip, handleWhipDelete, handleWhipPatch } from './whip.js';
 
 const generated = initSettings();
 if (generated) {
@@ -30,7 +31,11 @@ app.disable('x-powered-by');
 const smallJson = express.json({ limit: '16kb' });
 // Bug reports may carry a (shrunk) screenshot as base64, so that one route reads a bigger body.
 const bugJson = express.json({ limit: '600kb' });
-app.use((req, res, next) => (req.method === 'POST' && req.path === '/api/bugs' ? bugJson : smallJson)(req, res, next));
+app.use((req, res, next) => {
+  // WHIP (OBS) POSTs an SDP body that its own route parses as raw bytes.
+  if (req.path === '/whip' || req.path.startsWith('/whip/')) return next();
+  return (req.method === 'POST' && req.path === '/api/bugs' ? bugJson : smallJson)(req, res, next);
+});
 
 const server =
   config.tls.key && config.tls.cert
@@ -56,6 +61,13 @@ setInterval(() => {
 startAppealReminders(Number(process.env['APPEAL_REMINDER_HOURS'] ?? 12));
 
 app.use('/api', buildApi(live, budget));
+
+// ---- OBS (WHIP) ingest ----
+// The body for POST/PATCH is an SDP offer; parsed as raw bytes so JSON middleware never touches it.
+app.post('/whip', express.raw({ type: () => true, limit: '64kb' }), (req, res) => void handleWhip(live, req, res));
+app.delete('/whip/:sessionId', (req, res) => handleWhipDelete(live, req, res));
+app.patch('/whip/:sessionId', express.raw({ type: () => true, limit: '64kb' }), (_req, res) => handleWhipPatch(live, _req, res));
+app.options('/whip', (_req, res) => res.status(204).end());
 
 // ---- static client (production) ----
 if (fs.existsSync(path.join(config.clientDir, 'index.html'))) {
