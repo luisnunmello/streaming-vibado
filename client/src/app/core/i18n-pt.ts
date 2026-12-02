@@ -662,4 +662,21 @@ export const PT: Record<string, string> = {
   'Hardware encoding is not active.': 'A codificação por hardware não está ativa.',
   'The video is encoded by the processor, so a high resolution, frame rate or bitrate can stutter, and some options may not work. Choose H.264, update your graphics driver, or turn on "Use graphics acceleration when available" in the browser settings.': 'O vídeo é codificado pelo processador, então resolução, taxa de quadros ou bitrate altos podem travar, e algumas opções podem não funcionar. Escolha H.264, atualize o driver de vídeo ou ative "Usar aceleração gráfica quando disponível" nas configurações do navegador.',
   'Encoder:': 'Codificador:',
+
+  // ---- OBS (WHIP) ingest
+  'Connect OBS': 'Conectar OBS',
+  'Stream from OBS': 'Transmitir do OBS',
+  'Stream into this room from OBS. Viewers watch it like any other stream.': 'Transmita para esta sala a partir do OBS. Os espectadores assistem como qualquer outra transmissão.',
+  'In OBS: Settings → Stream, choose the WHIP service (OBS 30 or newer).': 'No OBS: Configurações → Transmissão, escolha o serviço WHIP (OBS 30 ou mais novo).',
+  'Paste the server URL and the stream key below.': 'Cole a URL do servidor e a chave de transmissão abaixo.',
+  'Click Start Streaming. Keep the browser studio closed.': 'Clique em Iniciar transmissão. Mantenha o estúdio do navegador fechado.',
+  'Server URL': 'URL do servidor',
+  'Stream key': 'Chave de transmissão',
+  'shown once': 'mostrada uma vez',
+  'This key is shown only now. If you lose it, create a new one.': 'Esta chave é mostrada apenas agora. Se você perdê-la, crie outra.',
+  'A key is set, ending in {hint}.': 'Há uma chave definida, terminando em {hint}.',
+  'Create a new key': 'Criar nova chave',
+  'Generate stream key': 'Gerar chave de transmissão',
+  'Revoke key': 'Revogar chave',
+  'Stop the browser studio before starting OBS: a room has one streamer.': 'Pare o estúdio do navegador antes de iniciar o OBS: a sala tem apenas um transmissor.',
 };

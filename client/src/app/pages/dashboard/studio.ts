@@ -8,12 +8,13 @@ import { I18nService, TPipe } from '../../core/i18n.service';
 import { ShareService } from '../../core/share.service';
 import { StreamerService } from '../../core/streamer.service';
 import { Modal } from '../../shared/modal';
+import { ObsConnect } from '../../shared/obs-connect';
 import { SoundSettings } from '../../shared/sound-settings';
 import { absoluteUrl, copyText } from '../../core/util';
 
 @Component({
   selector: 'app-studio',
-  imports: [StreamerPanel, RouterLink, TPipe, Modal, SoundSettings],
+  imports: [StreamerPanel, RouterLink, TPipe, Modal, SoundSettings, ObsConnect],
   template: `
     <div class="row head">
       <a routerLink="/dashboard/rooms" class="btn small">{{ '← Rooms' | t }}</a>
@@ -22,6 +23,7 @@ import { absoluteUrl, copyText } from '../../core/util';
         <span class="badge" [class.good]="r.visibility === 'public'">{{ r.visibility | t }}</span>
         <span class="spacer"></span>
         <button type="button" class="btn small" (click)="soundsOpen.set(true)">{{ 'Sounds' | t }}</button>
+        <button type="button" class="btn small" (click)="obsOpen.set(true)">{{ 'Connect OBS' | t }}</button>
         <button type="button" class="btn small" (click)="copy(r)">{{ (copied() ? 'Copied!' : 'Copy viewer link') | t }}</button>
         <button type="button" class="btn small" (click)="viewHere(r)" [title]="'The stream keeps running; the page has streamer controls' | t">{{ 'View in this tab' | t }}</button>
         <a class="btn small" [href]="r.link" target="_blank" rel="noopener" [title]="'In a new tab the page controls this studio tab remotely' | t">{{ 'Open in new tab ↗' | t }}</a>
@@ -30,6 +32,12 @@ import { absoluteUrl, copyText } from '../../core/util';
 
     <app-modal [open]="soundsOpen()" [title]="'Sounds' | t" (closed)="soundsOpen.set(false)">
       <app-sound-settings />
+    </app-modal>
+
+    <app-modal [open]="obsOpen()" [title]="'Stream from OBS' | t" (closed)="obsOpen.set(false)">
+      @if (room(); as r) {
+        <app-obs-connect [roomId]="r.id" />
+      }
     </app-modal>
 
     @if (loading()) {
@@ -74,6 +82,7 @@ export class Studio implements OnInit, OnDestroy {
   protected readonly room = signal<RoomView | null>(null);
   protected readonly copied = signal(false);
   protected readonly soundsOpen = signal(false);
+  protected readonly obsOpen = signal(false);
   /** The room's studio is open in another window (the server refused this one). */
   protected readonly openElsewhere = computed(() => this.error() === 'This room is already open in another window');
 

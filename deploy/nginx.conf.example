@@ -1,7 +1,9 @@
 # /etc/nginx/sites-available/streaming   (then: certbot --nginx -d stream.example.com)
 #
-# nginx only carries the web page and the socket.io signaling. The video does NOT go through nginx:
-# browsers connect straight to RTC_PORT (UDP + TCP) on the server, so open that port in the firewall.
+# nginx only carries the web page, the socket.io signaling and the OBS (WHIP) ingest POST.
+# The video does NOT go through nginx: browsers and OBS connect straight to RTC_PORT
+# (UDP + TCP) on the server, so open that port in the firewall. /whip is handled by the
+# catch-all `location /` below (it is a normal HTTPS request carrying an SDP offer).
 
 map $http_upgrade $connection_upgrade {
     default upgrade;

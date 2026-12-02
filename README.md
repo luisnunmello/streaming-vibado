@@ -93,6 +93,19 @@ The server also protects your connection as a whole: an upload budget with admis
 
 **Viewers** get just the video, a click-to-unmute button (browsers block autoplay with sound), volume, fullscreen, a *Quality* menu when the stream offers levels, and a small optional *Stats* readout.
 
+## Streaming from OBS
+
+A room owner can stream with **OBS Studio 30 or newer** instead of the browser's screen capture. OBS sends a single audio and video track over **WHIP** (WebRTC-HTTP Ingestion Protocol) to the same SFU, so viewers watch exactly as usual.
+
+1. Open your room's *Studio* and click **Connect OBS**.
+2. Generate a **stream key** (shown once; copy it).
+3. In OBS: **Settings → Stream** → Service **WHIP**, **Server** = the URL shown in the dialog (e.g. `https://stream.example.com/whip`), **Bearer token** = the stream key.
+4. **Start Streaming**. Keep the browser studio closed: a room has one streamer at a time.
+
+The server answers OBS's WebRTC offer at `POST /whip`, produces its tracks into the room, and ends the session when OBS stops (HTTP `DELETE`) or when you revoke the key. The key is stored hashed and can be reissued at any time (the old one stops working).
+
+Note the trade-offs: a WHIP stream is a **single quality** (no simulcast/SVC), so viewers do not get the *Quality* menu; and, as for the browser, the server does not transcode, so pick **VP8** (plays everywhere) or **H.264 Constrained Baseline** for the widest viewer support. Accounts without audio permission stream video only. See [docs/obs.md](docs/obs.md) for details.
+
 ## Deploy with Docker
 
 ```bash
