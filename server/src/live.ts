@@ -84,6 +84,8 @@ const spatialLayersOf = (c: types.Consumer): number => {
 };
 
 const OWNER_GRACE_MS = Number(process.env['OWNER_GRACE_MS']) || 15_000;
+/** A WHIP client that never completes DTLS must not keep the room owned: close it after this long. */
+const WHIP_CONNECT_TIMEOUT_MS = Number(process.env['WHIP_CONNECT_TIMEOUT_MS']) || 30_000;
 
 export class LiveService {
   readonly runtimes = new Map<string, RoomRuntime>();
@@ -725,24 +727,63 @@ export class LiveService {
       this.runtimes.set(room.id, rt);
     }
     rt.room = room;
-    if (rt.owner) throw new ClientError('This room is already open in another window or streaming', 409);
-    if (this.isLive(rt)) throw new ClientError('This room is already streaming', 409);
 
-    const transport = await rt.router.createWebRtcTransport({
-      webRtcServer: this.sfu.webRtcServer,
-      enableUdp: true,
-      enableTcp: true,
-      preferUdp: true,
-      initialAvailableOutgoingBitrate: config.rtc.initialOutgoingBitrate,
-      appData: { whipSessionId: sessionId },
-    });
-    // Same hard cap as the studio's send transport.
-    const cap = user ? Math.round(user.limits.maxBitrateMbps * 1.7e6 + 0.3e6) : config.rtc.maxIncomingBitrate;
-    await transport.setMaxIncomingBitrate(cap);
+    // One streamer at a time. An idle browser studio hands the room over to OBS (nothing is being
+    // broadcast); a studio that is actually streaming keeps it, and so does another OBS session.
+    const current = rt.owner;
+    if (current?.kind === 'whip') throw new ClientError('This room is already streaming from OBS', 409);
+    if (current?.kind === 'socket' && this.isLive(rt)) {
+      throw new ClientError('The browser studio is streaming in this room; stop it before using OBS', 409);
+    }
+    if (current?.kind === 'socket') {
+      // Claim the room before releasing the old owner, so it is not torn down mid-handoff.
+      rt.owner = { kind: 'whip', sessionId };
+      const old = this.peers.get(current.socketId);
+      if (old) {
+        old.socket.emit('ownerTaken', { reason: 'obs' });
+        this.leaveRoom(old);
+      }
+    }
 
     const runtime = rt;
+    let transport: types.WebRtcTransport;
+    try {
+      transport = await rt.router.createWebRtcTransport({
+        webRtcServer: this.sfu.webRtcServer,
+        enableUdp: true,
+        enableTcp: true,
+        preferUdp: true,
+        initialAvailableOutgoingBitrate: config.rtc.initialOutgoingBitrate,
+        appData: { whipSessionId: sessionId },
+      });
+      // Same hard cap as the studio's send transport.
+      const cap = user ? Math.round(user.limits.maxBitrateMbps * 1.7e6 + 0.3e6) : config.rtc.maxIncomingBitrate;
+      await transport.setMaxIncomingBitrate(cap);
+    } catch (e) {
+      // The takeover claimed the room above; give it back if the transport could not be created.
+      if (runtime.owner?.kind === 'whip' && runtime.owner.sessionId === sessionId) {
+        runtime.owner = null;
+        this.maybeDestroy(runtime);
+      }
+      throw e;
+    }
+
     runtime.ownerTransports.set(transport.id, { transport, lastBytes: 0 });
+    runtime.owner = { kind: 'whip', sessionId };
+
+    // A client that never completes DTLS (firewall, wrong URL) must not keep the room owned forever.
+    const connectTimer = setTimeout(() => {
+      if (transport.dtlsState !== 'connected') transport.close();
+    }, WHIP_CONNECT_TIMEOUT_MS);
+    connectTimer.unref();
+    const clearConnectTimer = () => clearTimeout(connectTimer);
+
+    transport.on('dtlsstatechange', (state) => {
+      if (state === 'connected' || state === 'failed' || state === 'closed') clearConnectTimer();
+      if (state === 'failed') transport.close();
+    });
     transport.on('@close', () => {
+      clearConnectTimer();
       runtime.ownerTransports.delete(transport.id);
       if (runtime.owner?.kind === 'whip' && runtime.owner.sessionId === sessionId) {
         runtime.owner = null;
@@ -750,7 +791,6 @@ export class LiveService {
         this.maybeDestroy(runtime);
       }
     });
-    runtime.owner = { kind: 'whip', sessionId };
     return { rt: runtime, transport };
   }
 

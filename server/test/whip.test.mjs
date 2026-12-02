@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { io } from 'socket.io-client';
 
 const PORT = 3800 + Math.floor(Math.random() * 400);
 const RTC_PORT = 43000 + Math.floor(Math.random() * 1000);
@@ -98,6 +99,18 @@ async function postWhip(key, offer = OFFER) {
   });
 }
 
+/** Connects a socket and joins a room as its owner (the browser studio). */
+async function joinStudio(slug, token) {
+  const socket = io(BASE, { auth: { token }, transports: ['websocket'], forceNew: true });
+  await new Promise((resolve, reject) => {
+    socket.on('connect', resolve);
+    socket.on('connect_error', reject);
+  });
+  const reply = await socket.timeout(5000).emitWithAck('joinRoom', { slug });
+  assert.equal(reply.role, 'owner');
+  return socket;
+}
+
 describe('OBS WHIP ingest', () => {
   let admin;
   let room;
@@ -181,6 +194,20 @@ describe('OBS WHIP ingest', () => {
   it('rejects a missing or wrong key (401)', async () => {
     assert.equal((await postWhip(undefined)).status, 401);
     assert.equal((await postWhip('not-a-real-key')).status, 401);
+  });
+
+  it('takes over the room from an idle browser studio', async () => {
+    const made = await api('POST', '/api/rooms', { token: admin, body: { name: 'Takeover room', visibility: 'public' } });
+    const own = await api('POST', `/api/rooms/${made.room.id}/ingest`, { token: admin });
+    const studio = await joinStudio(made.room.slug, admin);
+    let reason;
+    studio.on('ownerTaken', (d) => (reason = d?.reason));
+    const res = await postWhip(own.key);
+    assert.equal(res.status, 201);
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(reason, 'obs', 'the idle studio is told the room went to OBS');
+    studio.close();
+    await fetch(res.headers.get('location'), { method: 'DELETE' });
   });
 
   it('revoking the key ends a live stream and makes the key unusable', async () => {

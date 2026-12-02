@@ -241,8 +241,8 @@ export class StreamerService {
       }),
       this.sig.on<{ count: number; names: string[] }>('viewers', (v) => this.viewerList.set(v)),
       // The studio was moved to another window: this one stops and lets go of the room.
-      this.sig.on('ownerTaken', () => {
-        this.error.set('This studio was moved to another window.');
+      this.sig.on<{ reason?: string }>('ownerTaken', (d) => {
+        this.error.set(d?.reason === 'obs' ? 'Your room is now streaming from OBS, so the studio stopped.' : 'This studio was moved to another window.');
         void this.stop(false);
       }),
       this.sig.on('sessionRevoked', () => {

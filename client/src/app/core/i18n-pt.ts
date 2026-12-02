@@ -617,6 +617,7 @@ export const PT: Record<string, string> = {
   'You can move the studio to this window. The other window stops streaming and lets go of the room.': 'Você pode mover o estúdio para esta janela. A outra janela para de transmitir e libera a sala.',
   'Use the studio in this window': 'Usar o estúdio nesta janela',
   'This studio was moved to another window.': 'Este estúdio foi movido para outra janela.',
+  'Your room is now streaming from OBS, so the studio stopped.': 'Sua sala agora está transmitindo pelo OBS, então o estúdio parou.',
   'This room is full': 'Esta sala está lotada',
   'Too many connections from your network': 'Conexões demais da sua rede',
   'Your monthly traffic quota is used up': 'Sua cota mensal de tráfego acabou',

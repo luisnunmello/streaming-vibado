@@ -202,7 +202,7 @@ function buildAnswer(transport: types.WebRtcTransport, offer: sdpTransform.Sessi
     icePwd: transport.iceParameters.password,
     // mediasoup is ICE-controlled, hence the DTLS server; OBS answers as the client (active).
     setup: 'passive',
-    fingerprint: { type: fp.algorithm.toUpperCase(), hash: fp.value },
+    fingerprint: { type: fp.algorithm, hash: fp.value },
     connection: { version: 4, ip: '0.0.0.0' },
     candidates: transport.iceCandidates.map((c) => ({
       foundation: c.foundation,
