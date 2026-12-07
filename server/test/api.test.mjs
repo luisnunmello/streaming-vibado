@@ -27,13 +27,13 @@ async function api(method, url, { token, body } = {}) {
 const login = async (name, password) => (await api('POST', '/api/login', { body: { name, password } })).token;
 
 /** Connects a socket and joins a room; resolves with the join reply. */
-async function join(slug, { token, key } = {}) {
+async function join(slug, { token, key, payloadToken } = {}) {
   const socket = io(BASE, { auth: token ? { token } : {}, transports: ['websocket'], forceNew: true });
   await new Promise((resolve, reject) => {
     socket.on('connect', resolve);
     socket.on('connect_error', reject);
   });
-  const reply = await socket.timeout(5000).emitWithAck('joinRoom', { slug, key });
+  const reply = await socket.timeout(5000).emitWithAck('joinRoom', { slug, key, token: payloadToken });
   return { socket, reply };
 }
 
@@ -549,17 +549,20 @@ describe('watching several streams at once', () => {
     // the rooms need an owner online to exist
     const owners = [await join(s1, { token: admin }), await join(s2, { token: admin }), await join(s3, { token: admin })];
 
-    const w1 = await join(s1, { token: a.token });
-    await new Promise((x) => setTimeout(x, 20));
-    const w2 = await join(s2, { token: a.token });
+    // The viewer page connects without auth and sends its token in the join payload, so the limit must
+    // be read from that token (the regression this test guards).
+    const w1 = await join(s1, { payloadToken: a.token });
     let kicked1 = false;
-    let kicked2 = false;
     w1.socket.on('kicked', () => (kicked1 = true));
-    w2.socket.on('kicked', () => (kicked2 = true));
     await new Promise((x) => setTimeout(x, 20));
+    const w2 = await join(s2, { payloadToken: a.token });
+    await new Promise((x) => setTimeout(x, 20));
+    assert.equal(kicked1, false, 'maxWatching 2 allows a second stream');
+    let kicked2 = false;
+    w2.socket.on('kicked', () => (kicked2 = true));
     await w1.socket.timeout(2000).emitWithAck('setPaused', { paused: false }); // interacting with stream 1 makes stream 2 the oldest
     await new Promise((x) => setTimeout(x, 20));
-    const w3 = await join(s3, { token: a.token });
+    const w3 = await join(s3, { payloadToken: a.token });
     assert.equal(w3.reply.role, 'viewer');
     await new Promise((x) => setTimeout(x, 100));
     assert.equal(kicked2, true, 'stream 2 was the least recently used');
@@ -568,10 +571,10 @@ describe('watching several streams at once', () => {
     // the default is one stream at a time
     const solo = await api('POST', '/api/admin/users', { token: admin, body: { name: 'solo' } });
     const sa = await api('POST', '/api/activate', { body: { key: solo.key, password: 'solo-password-1' } });
-    const x1 = await join(s1, { token: sa.token });
+    const x1 = await join(s1, { payloadToken: sa.token });
     let kickedX = false;
     x1.socket.on('kicked', () => (kickedX = true));
-    const x2 = await join(s2, { token: sa.token });
+    const x2 = await join(s2, { payloadToken: sa.token });
     await new Promise((x) => setTimeout(x, 100));
     assert.equal(kickedX, true, 'default limit is 1');
     // anonymous viewers are limited too (counted per IP, default 1)

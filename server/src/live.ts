@@ -41,6 +41,11 @@ export interface ConsumerInfo {
 export interface Peer {
   socket: Socket;
   principal: Principal | null;
+  /**
+   * Who this connection actually is: `principal`, or the account in the viewer page's join token
+   * (the viewer page connects without auth so an owner can watch their own room).
+   */
+  account: Principal | null;
   roomId: string | null;
   isOwner: boolean;
   /** Name shown in the room's viewer list. */
@@ -250,6 +255,7 @@ export class LiveService {
     const peer: Peer = {
       socket,
       principal,
+      account: null,
       roomId: null,
       isOwner: false,
       name: '',
@@ -436,6 +442,9 @@ export class LiveService {
     if (typeof d.slug !== 'string') throw new ClientError('Room not found');
     const room = getRoomBySlug(d.slug);
     const p = peer.principal;
+    // The viewer page connects without logging in (so an owner can watch their own room) and sends its
+    // token in the join payload. Resolve that identity too: the watch limit and the viewer name need it.
+    const who = p ?? getSession(d.token);
     const guestInvite = p?.role === 'guest' ? activeInvite(p.inviteId) : undefined;
     const owner =
       !!room &&
@@ -455,6 +464,8 @@ export class LiveService {
     if (!room || !allowed) throw new ClientError('Room not found');
 
     this.leaveRoom(peer);
+    // The account the viewer page sent in its join token (or the socket's own principal).
+    peer.account = who;
 
     let rt = this.runtimes.get(room.id);
     if (!rt) {
@@ -519,8 +530,6 @@ export class LiveService {
     peer.roomId = room.id;
     peer.isOwner = owner;
     peer.admitted = false;
-    // The viewer page connects without logging in (so an owner can watch their own room), and sends its token only to be named.
-    const who = p ?? getSession(d.token);
     const account = who?.role === 'user' ? getUser(who.userId!)?.name : who?.role === 'admin' ? 'Admin' : who?.role === 'guest' ? 'Guest' : undefined;
     peer.name = account ?? (cleanNickname(d.nickname) || randomNickname());
     this.emitViewerCount(rt);
@@ -541,12 +550,14 @@ export class LiveService {
    * with the longest time ago. (Windows on the same room count as one stream.)
    */
   private enforceWatchLimit(peer: Peer, newRoomId: string): void {
-    const p = peer.principal;
-    if (p?.role === 'admin' || p?.role === 'guest') return;
+    // The viewer page's identity comes from its join token, not from the socket (see joinRoom).
+    const who = peer.account;
+    if (who?.role === 'admin' || who?.role === 'guest') return;
     // Signed-in users are counted per account; anonymous viewers can only be told apart by IP address.
-    const max = p ? (getUser(p.userId!)?.limits.maxWatching ?? 1) : getGlobals().anonymousMaxWatching;
+    const max = who?.role === 'user' ? (getUser(who.userId!)?.limits.maxWatching ?? 1) : getGlobals().anonymousMaxWatching;
     if (max <= 0) return;
-    const same = (o: Peer): boolean => (p ? o.principal?.role === 'user' && o.principal.userId === p.userId : !o.principal && o.ip === peer.ip);
+    const same = (o: Peer): boolean =>
+      who?.role === 'user' ? o.account?.role === 'user' && o.account.userId === who.userId : !o.account && o.ip === peer.ip;
     const groups = new Map<string, Peer[]>();
     for (const other of this.peers.values()) {
       if (other === peer || other.isOwner || !other.roomId || other.roomId === newRoomId) continue;
