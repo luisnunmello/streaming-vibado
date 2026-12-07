@@ -13,6 +13,7 @@ import { Studio } from './pages/dashboard/studio';
 import { Invite } from './pages/invite';
 import { Invites } from './pages/dashboard/invites';
 import { Login } from './pages/login';
+import { ChangelogPage } from './pages/changelog';
 import { Viewer } from './viewer/viewer';
 
 export const routes: Routes = [
@@ -22,6 +23,7 @@ export const routes: Routes = [
   { path: 'login', component: Login, title: 'Sign in' },
   { path: 'activate', component: Activate, title: 'Activate account' },
   { path: 'invite', component: Invite, title: 'Temporary invite' },
+  { path: 'changelog', component: ChangelogPage, title: 'Changelog' },
   {
     path: 'dashboard',
     component: Shell,

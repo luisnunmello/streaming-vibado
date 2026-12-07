@@ -1,4 +1,5 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Router } from '@angular/router';
 import { releaseFor, type Release } from '../core/changelog';
 import { I18nService, TPipe } from '../core/i18n.service';
 import { APP_VERSION } from '../core/version';
@@ -49,6 +50,8 @@ const safeLength = (store: Storage): number => {
           }
         </ul>
         <div class="actions">
+          <button type="button" class="btn small" (click)="seeAll()">{{ 'See all changes' | t }}</button>
+          <span class="spacer"></span>
           <button type="button" class="btn" (click)="close()">{{ 'Close' | t }}</button>
           <button type="button" class="btn danger" (click)="dismiss()">{{ "Don't show again" | t }}</button>
         </div>
@@ -74,6 +77,7 @@ const safeLength = (store: Storage): number => {
 })
 export class Changelog implements OnInit {
   private readonly i18n = inject(I18nService);
+  private readonly router = inject(Router);
   protected readonly release = signal<Release | null>(null);
   protected readonly open = signal(false);
   protected readonly title = computed(() => this.i18n.t("What's new in {v}", { v: this.release()?.version ?? '' }));
@@ -99,6 +103,12 @@ export class Changelog implements OnInit {
   protected close(): void {
     // Regular close: nothing is persisted, so the notes come back the next time the site is opened.
     this.open.set(false);
+  }
+
+  /** Opens the full history page and closes the notes for this session. */
+  protected seeAll(): void {
+    this.open.set(false);
+    void this.router.navigateByUrl('/changelog');
   }
 
   protected dismiss(): void {

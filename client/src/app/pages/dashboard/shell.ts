@@ -38,6 +38,7 @@ import { StreamerService } from '../../core/streamer.service';
           @if (auth.me() && auth.me()?.role !== 'guest') {
             <a routerLink="/dashboard/account" routerLinkActive="on">{{ 'Account' | t }}</a>
           }
+          <a routerLink="/changelog" routerLinkActive="on">{{ 'Changelog' | t }}</a>
         </nav>
         <span class="spacer"></span>
         @if (streamer.state() === 'live' && streamer.room(); as room) {

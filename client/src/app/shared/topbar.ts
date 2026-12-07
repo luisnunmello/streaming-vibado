@@ -16,6 +16,7 @@ import { LangSwitch } from './lang-switch';
       <div class="menu" [class.open]="open()" (click)="open.set(false)">
         <nav>
           <a routerLink="/dashboard/rooms">{{ 'Public rooms' | t }}</a>
+          <a routerLink="/changelog">{{ 'Changelog' | t }}</a>
         </nav>
         <span class="spacer"></span>
         <app-bug-report />

@@ -108,7 +108,7 @@ Note the trade-offs: a WHIP stream is a **single quality** (no simulcast/SVC), s
 
 ## Version and changelog
 
-The app shows a **changelog** for the running version once per browser session, to people who had opened the site before (a first-ever visit stays quiet). **Close** dismisses it for that session (it shows again the next time the site is opened); **Don't show again** stops it in that browser for good.
+The app shows a **changelog** for the running version once per browser session, to people who had opened the site before (a first-ever visit stays quiet). **Close** dismisses it for that session (it shows again the next time the site is opened); **Don't show again** stops it in that browser for good. The modal's **See all changes** button and the **Changelog** link in the header open the full history at `/changelog`.
 
 Release notes live in [client/src/app/core/changelog.ts](client/src/app/core/changelog.ts). Bump the version with `node scripts/bump-version.mjs <patch|minor|major>` and add an entry for it there; the script warns when the entry is missing.
 
