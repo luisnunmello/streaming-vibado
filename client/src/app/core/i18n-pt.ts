@@ -683,4 +683,11 @@ export const PT: Record<string, string> = {
   'Generate stream key': 'Gerar chave de transmissão',
   'Revoke key': 'Revogar chave',
   'Stop the browser studio before starting OBS: a room has one streamer.': 'Pare o estúdio do navegador antes de iniciar o OBS: a sala tem apenas um transmissor.',
+
+  // ---- changelog
+  "What's new in {v}": 'Novidades da versão {v}',
+  "Don't show again": 'Não mostrar novamente',
+  'Stream from OBS: the room owner can now send audio and video from OBS Studio 30 or newer over WHIP, with a per-room stream key in the Studio.': 'Transmita pelo OBS: o dono da sala agora pode enviar áudio e vídeo pelo OBS Studio 30 ou mais novo via WHIP, com uma chave de transmissão por sala no Estúdio.',
+  'Fixed: a user allowed to watch several streams at once could only watch one; viewer pages are now counted by account, not by IP.': 'Corrigido: um usuário autorizado a assistir várias transmissões ao mesmo tempo conseguia assistir apenas uma; a página do espectador agora é contada pela conta, não pelo IP.',
+  'New: this changelog. Close it to see it again next time, or choose "Don\'t show again" to stop it.': 'Novo: este changelog. Feche para vê-lo de novo na próxima visita, ou escolha "Não mostrar novamente" para não exibi-lo mais.',
 };

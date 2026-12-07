@@ -28,4 +28,14 @@ if (!/^\d+\.\d+\.\d+$/.test(next)) {
   process.exit(1);
 }
 for (const f of files) fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(re, `APP_VERSION = '${next}'`));
+
+// The changelog users see must have an entry for the new version (it is shown by version).
+const changelog = path.join(root, 'client/src/app/core/changelog.ts');
+try {
+  if (fs.existsSync(changelog) && !fs.readFileSync(changelog, 'utf8').includes(`version: '${next}'`)) {
+    console.warn(`Remember to add a "${next}" entry to client/src/app/core/changelog.ts (shown to users).`);
+  }
+} catch {
+  /* ignore */
+}
 console.log(`${current} -> ${next}`);

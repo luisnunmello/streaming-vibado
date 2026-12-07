@@ -106,6 +106,12 @@ The server answers OBS's WebRTC offer at `POST /whip`, produces its tracks into 
 
 Note the trade-offs: a WHIP stream is a **single quality** (no simulcast/SVC), so viewers do not get the *Quality* menu; and, as for the browser, the server does not transcode, so pick **VP8** (plays everywhere) or **H.264 Constrained Baseline** for the widest viewer support. Accounts without audio permission stream video only. See [docs/obs.md](docs/obs.md) for details.
 
+## Version and changelog
+
+The app shows a **changelog** for the running version once per browser session, to people who had opened the site before (a first-ever visit stays quiet). **Close** dismisses it for that session (it shows again the next time the site is opened); **Don't show again** stops it in that browser for good.
+
+Release notes live in [client/src/app/core/changelog.ts](client/src/app/core/changelog.ts). Bump the version with `node scripts/bump-version.mjs <patch|minor|major>` and add an entry for it there; the script warns when the entry is missing.
+
 ## Deploy with Docker
 
 ```bash
