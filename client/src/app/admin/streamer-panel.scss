@@ -340,3 +340,19 @@ label small {
     opacity: 0.8;
   }
 }
+
+/* Source selector above the preview (Screen / Camera, and the camera device). */
+.sourcebar {
+  margin-bottom: 0.8rem;
+  .row {
+    align-items: center;
+  }
+  .seg {
+    flex: 0 0 auto;
+  }
+  select {
+    width: auto;
+    max-width: 240px;
+    flex: 1 1 180px;
+  }
+}

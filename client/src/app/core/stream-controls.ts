@@ -1,4 +1,5 @@
 import { Injectable, Signal, computed, signal } from '@angular/core';
+import type { SourceKind } from './stream-settings';
 import type { StreamerService } from './streamer.service';
 
 export interface ControlPreset {
@@ -14,6 +15,8 @@ export interface ControlSource {
   readonly live: Signal<boolean>;
   readonly muted: Signal<boolean>;
   readonly hasAudio: Signal<boolean>;
+  /** What is being captured, so the "change" button can say "Screen" or "Camera". */
+  readonly source: Signal<SourceKind>;
   readonly changing: Signal<boolean>;
   /** A request to change screen is waiting for a click in the studio tab. */
   readonly requested: Signal<boolean>;
@@ -30,6 +33,7 @@ export function localControls(s: StreamerService): ControlSource {
     live: computed(() => s.state() === 'live'),
     muted: computed(() => s.settings().muted),
     hasAudio: s.hasAudio,
+    source: computed(() => s.settings().source),
     changing: s.changingSource,
     requested: signal(false),
     presets: computed(() => s.status().presets),
@@ -51,6 +55,7 @@ interface RemoteStatus {
   changing: boolean;
   requested: boolean;
   hasAudio: boolean;
+  source: SourceKind;
   presets: ControlPreset[];
 }
 
@@ -90,6 +95,7 @@ export class StreamerRemote {
       live: computed(() => !!mine()),
       muted: computed(() => mine()?.muted ?? false),
       hasAudio: computed(() => mine()?.hasAudio ?? false),
+      source: computed(() => mine()?.source ?? 'screen'),
       changing: computed(() => mine()?.changing ?? false),
       requested: computed(() => mine()?.requested ?? false),
       presets: computed(() => mine()?.presets ?? []),

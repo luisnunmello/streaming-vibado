@@ -175,6 +175,7 @@ export class StreamerService {
     changing: this.changingSource(),
     requested: this.changeRequested(),
     hasAudio: this.hasAudio(),
+    source: this.settings().source,
     presets: this.presetChoices().map((p) => ({ label: p.label, active: isPresetActive(p, this.settings(), this.limits()) })),
   }));
 
@@ -385,8 +386,13 @@ export class StreamerService {
     this.current = s;
     this.error.set(null);
     this.notice.set(null);
-    if (!navigator.mediaDevices?.getDisplayMedia) {
-      this.error.set('Screen capture is not available. Use HTTPS (or localhost) and a desktop Chromium-based browser.');
+    const canCapture = s.source === 'camera' ? !!navigator.mediaDevices?.getUserMedia : !!navigator.mediaDevices?.getDisplayMedia;
+    if (!canCapture) {
+      this.error.set(
+        s.source === 'camera'
+          ? 'Camera access is not available. Use HTTPS (or localhost) and a browser with camera support.'
+          : 'Screen capture is not available. Use HTTPS (or localhost) and a desktop Chromium-based browser.',
+      );
       return;
     }
     // The server was restarted (or the connection dropped) and the room is still being joined again.
@@ -403,7 +409,9 @@ export class StreamerService {
       this.sound.play('streamStart');
       this.startStats();
     } catch (e: any) {
-      if (e?.name === 'NotAllowedError') this.error.set('Screen sharing was cancelled.');
+      if (e?.name === 'NotAllowedError') this.error.set(s.source === 'camera' ? 'Camera access was cancelled.' : 'Screen sharing was cancelled.');
+      else if (s.source === 'camera' && e?.name === 'NotFoundError') this.error.set('No camera was found. Connect one and try again.');
+      else if (s.source === 'camera' && e?.name === 'NotReadableError') this.error.set('The camera is being used by another application.');
       else this.error.set(e?.message ?? String(e));
       await this.stop(false);
     }
@@ -457,9 +465,33 @@ export class StreamerService {
   }
 
   private async capture(s: StreamSettings): Promise<void> {
-    const wantScreenAudio = s.audioMode !== 'none';
     this.appliedFps = s.fps;
     this.appliedHeight = s.height;
+
+    if (s.source === 'camera') {
+      // A webcam, or the camera of the phone running this page.
+      const camera = await navigator.mediaDevices.getUserMedia(this.cameraOptions(s));
+      this.displayStream = camera;
+      const video = camera.getVideoTracks()[0];
+      video.contentHint = this.hintFor(s);
+      video.onended = () => void this.stop();
+      this.updateSource(video);
+
+      // The microphone picked in the "Extra input" list (empty = the default one), kept apart from the camera.
+      if (s.audioMode !== 'none') {
+        try {
+          this.micStream = await navigator.mediaDevices.getUserMedia({ audio: this.audioConstraints(s.audioDeviceId) });
+        } catch {
+          this.notice.set('The camera is on, but no microphone could be used. Choose a microphone or allow microphone access.');
+        }
+      }
+      const mic = this.micStream?.getAudioTracks()[0];
+      if (mic) this.mixer = this.createMixer(undefined, mic, s);
+      this.preview.set(new MediaStream([video]));
+      return;
+    }
+
+    const wantScreenAudio = s.audioMode !== 'none';
     const display = await navigator.mediaDevices.getDisplayMedia(this.displayOptions(s));
     this.displayStream = display;
 
@@ -476,14 +508,25 @@ export class StreamerService {
     if (screenAudio || s.audioDeviceId) {
       let deviceAudio: MediaStreamTrack | undefined;
       if (s.audioDeviceId) {
-        this.micStream = await navigator.mediaDevices.getUserMedia({
-          audio: { deviceId: { exact: s.audioDeviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 },
-        });
+        this.micStream = await navigator.mediaDevices.getUserMedia({ audio: this.audioConstraints(s.audioDeviceId) });
         deviceAudio = this.micStream.getAudioTracks()[0];
       }
       this.mixer = this.createMixer(screenAudio, deviceAudio, s);
     }
     this.preview.set(new MediaStream([video]));
+  }
+
+  /** Constraints for the microphone (the "extra input", or the camera's audio). */
+  private audioConstraints(deviceId: string): MediaTrackConstraints {
+    return { ...(deviceId ? { deviceId: { exact: deviceId } } : {}), echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 };
+  }
+
+  /** `getUserMedia` constraints for the camera source: the chosen device, or the rear camera by default. */
+  private cameraOptions(s: StreamSettings): MediaStreamConstraints {
+    const video: MediaTrackConstraints = { ...this.captureConstraints(s.fps, s.height) };
+    if (s.videoDeviceId) video.deviceId = { exact: s.videoDeviceId };
+    else video.facingMode = { ideal: 'environment' };
+    return { video, audio: false };
   }
 
   /** Chromium-only options (ignored elsewhere), hence the loose typing. */
@@ -513,39 +556,55 @@ export class StreamerService {
     this.error.set(null);
     this.notice.set(null);
     try {
-      let display: MediaStream;
-      try {
-        display = await navigator.mediaDevices.getDisplayMedia(this.displayOptions(s));
-      } catch (e: any) {
-        if (e?.name === 'NotAllowedError') return; // picker cancelled: keep the current source
-        throw e;
+      let stream: MediaStream;
+      if (s.source === 'camera') {
+        // Switch to the next camera; the microphone is a separate stream, so audio is left alone.
+        const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+        if (cams.length < 2) {
+          this.notice.set('No other camera was found.');
+          return;
+        }
+        const cur = cams.findIndex((d) => d.deviceId === s.videoDeviceId);
+        const next = cams[(cur + 1 + cams.length) % cams.length];
+        stream = await navigator.mediaDevices.getUserMedia(this.cameraOptions({ ...s, videoDeviceId: next.deviceId }));
+        this.current = { ...s, videoDeviceId: next.deviceId };
+        this.patch({ videoDeviceId: next.deviceId });
+      } else {
+        try {
+          stream = await navigator.mediaDevices.getDisplayMedia(this.displayOptions(s));
+        } catch (e: any) {
+          if (e?.name === 'NotAllowedError') return; // picker cancelled: keep the current source
+          throw e;
+        }
       }
-      const video = display.getVideoTracks()[0];
+      const video = stream.getVideoTracks()[0];
       video.contentHint = this.hintFor(s);
       await this.videoProducer.replaceTrack({ track: video });
       video.onended = () => void this.stop();
 
-      // screen audio follows the new source
-      const newAudio = display.getAudioTracks()[0];
-      const m = this.mixer;
-      if (m && s.audioMode !== 'none') {
-        m.screenSource?.disconnect();
-        m.screenSource = undefined;
-        if (newAudio) {
-          if (!m.screenGain) {
-            m.screenGain = m.ctx.createGain();
-            m.screenGain.connect(m.master);
+      // screen audio follows the new screen (the camera's microphone is a separate stream)
+      if (s.source === 'screen') {
+        const newAudio = stream.getAudioTracks()[0];
+        const m = this.mixer;
+        if (m && s.audioMode !== 'none') {
+          m.screenSource?.disconnect();
+          m.screenSource = undefined;
+          if (newAudio) {
+            if (!m.screenGain) {
+              m.screenGain = m.ctx.createGain();
+              m.screenGain.connect(m.master);
+            }
+            m.screenGain.gain.value = s.screenAudioGain;
+            m.screenSource = m.ctx.createMediaStreamSource(new MediaStream([newAudio]));
+            m.screenSource.connect(m.screenGain);
+          } else {
+            this.notice.set('The new source has no audio. Tick "Share system audio" or "Share tab audio" in the picker to include it.');
           }
-          m.screenGain.gain.value = s.screenAudioGain;
-          m.screenSource = m.ctx.createMediaStreamSource(new MediaStream([newAudio]));
-          m.screenSource.connect(m.screenGain);
-        } else {
-          this.notice.set('The new source has no audio. Tick "Share system audio" or "Share tab audio" in the picker to include it.');
         }
       }
 
       const old = this.displayStream;
-      this.displayStream = display;
+      this.displayStream = stream;
       old?.getTracks().forEach((t) => {
         t.onended = null;
         t.stop();
@@ -553,7 +612,7 @@ export class StreamerService {
       this.preview.set(new MediaStream([video]));
       this.updateSource(video);
       // the new surface may have a different size: refit the output to the chosen resolution
-      await this.applyLive(s);
+      await this.applyLive(this.current ?? s);
       this.nudges = 0;
       this.lastNudgeAt = performance.now();
     } catch (e: any) {
@@ -637,7 +696,7 @@ export class StreamerService {
         videoGoogleMinBitrate: Math.round((maxBitrate * 0.25) / 1000),
         videoGoogleMaxBitrate: Math.round(maxBitrate / 1000),
       },
-      appData: { source: 'screen' },
+      appData: { source: s.source },
     });
 
     if (this.mixer) {
@@ -887,6 +946,20 @@ export class StreamerService {
     }
     const all = await navigator.mediaDevices.enumerateDevices();
     return all.filter((d) => d.kind === 'audioinput' && d.deviceId !== 'default' && d.deviceId !== 'communications');
+  }
+
+  async listVideoInputs(requestPermission: boolean): Promise<MediaDeviceInfo[]> {
+    if (requestPermission) {
+      try {
+        // Labels are only exposed after the user granted camera permission once.
+        const tmp = await navigator.mediaDevices.getUserMedia({ video: true });
+        tmp.getTracks().forEach((t) => t.stop());
+      } catch {
+        /* denied: we still list what we can */
+      }
+    }
+    const all = await navigator.mediaDevices.enumerateDevices();
+    return all.filter((d) => d.kind === 'videoinput');
   }
 }
 

@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, input } from '@angular/core';
 import { TPipe } from '../core/i18n.service';
 
 /** True in Chrome, Edge, Brave, Opera, Vivaldi and other Chromium browsers. */
@@ -13,7 +13,7 @@ export function isChromium(): boolean {
   selector: 'app-browser-warning',
   imports: [TPipe],
   template: `
-    @if (!chromium) {
+    @if (screen() && !chromium) {
       <div class="warn" role="alert">
         <b>{{ 'Screen sharing works best in a Chromium browser.' | t }}</b>
         {{ 'Chrome, Edge, Brave or Opera are recommended. Other browsers, such as Firefox, have many limitations: no audio capture, no window-only audio, and some options do not work.' | t }}
@@ -38,4 +38,6 @@ export function isChromium(): boolean {
 })
 export class BrowserWarning {
   protected readonly chromium = isChromium();
+  /** Screen sharing is the capture mode with browser limitations; cameras work almost everywhere. */
+  readonly screen = input(true);
 }

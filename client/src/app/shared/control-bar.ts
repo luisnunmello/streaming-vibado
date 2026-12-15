@@ -9,9 +9,9 @@ import type { ControlSource } from '../core/stream-controls';
   template: `
     @let c = ctl();
     <div class="bar" [class.nowrap]="compact()">
-      <button type="button" (click)="c.changeScreen()" [disabled]="c.changing() || c.requested()" [title]="'Share a different screen, window or tab without stopping the stream' | t">
+      <button type="button" (click)="c.changeScreen()" [disabled]="c.changing() || c.requested()" [title]="sourceTitle() | t">
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M21 3H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5v2h8v-2h5a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 14H3V5h18v12zM8 12l2.5-3 2 2.5L15 9l3 4H8z"/></svg>
-        {{ (c.changing() ? 'Choosing…' : c.requested() ? (compact() ? 'Waiting…' : 'Waiting for the studio tab…') : compact() ? 'Screen' : 'Change screen') | t }}
+        {{ sourceLabel() | t }}
       </button>
 
       @if (c.hasAudio()) {
@@ -133,4 +133,14 @@ export class ControlBar {
   /** One row: the quality presets become a dropdown. */
   readonly compact = input(false);
   protected readonly activeIndex = computed(() => this.ctl().presets().findIndex((p) => p.active));
+  protected readonly sourceLabel = computed(() => {
+    const c = this.ctl();
+    if (c.changing()) return 'Choosing…';
+    if (c.requested()) return this.compact() ? 'Waiting…' : 'Waiting for the studio tab…';
+    if (c.source() === 'camera') return this.compact() ? 'Camera' : 'Switch camera';
+    return this.compact() ? 'Screen' : 'Change screen';
+  });
+  protected readonly sourceTitle = computed(() =>
+    this.ctl().source() === 'camera' ? 'Switch to the next camera without stopping the stream' : 'Share a different screen, window or tab without stopping the stream',
+  );
 }

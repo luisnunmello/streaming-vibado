@@ -1,12 +1,30 @@
-<app-browser-warning />
+<app-browser-warning [screen]="!sourceCamera()" />
 <div class="layout">
   <div class="col">
     <div class="card stage-card">
+      <div class="field sourcebar">
+        <span class="label">{{ 'Stream from' | t }}</span>
+        <div class="row">
+          <div class="seg">
+            <button type="button" [class.on]="settings().source === 'screen'" [disabled]="busy()" (click)="patch({ source: 'screen' })">{{ 'Screen' | t }}</button>
+            <button type="button" [class.on]="sourceCamera()" [disabled]="busy()" (click)="patch({ source: 'camera' })">{{ 'Camera' | t }}</button>
+          </div>
+          @if (sourceCamera()) {
+            <select class="cam" [disabled]="busy()" [value]="settings().videoDeviceId" (change)="patch({ videoDeviceId: $any($event.target).value })" [attr.aria-label]="'Camera' | t">
+              <option value="">{{ 'Default camera' | t }}</option>
+              @for (c of cameras(); track $index; let i = $index) {
+                <option [value]="c.deviceId" [selected]="c.deviceId === settings().videoDeviceId">{{ cameraLabel(c, i) }}</option>
+              }
+            </select>
+            <button type="button" class="btn small" [disabled]="busy()" (click)="refreshCameras(true)" [title]="'Ask for camera permission to show device names' | t">{{ 'Refresh' | t }}</button>
+          }
+        </div>
+      </div>
       <div class="screen" #screen [class.fs]="fullscreen()">
         <video #preview autoplay muted playsinline [class.hidden]="!s.preview()"></video>
         @if (!s.preview()) {
           <div class="placeholder">
-            <p>{{ (s.state() === 'starting' ? 'Pick a screen, window or tab…' : 'Preview appears here') | t }}</p>
+            <p>{{ (s.state() === 'starting' ? (sourceCamera() ? 'Starting the camera…' : 'Pick a screen, window or tab…') : 'Preview appears here') | t }}</p>
           </div>
         }
         @if (live()) {
@@ -27,8 +45,8 @@
 
       @if (s.changeRequested()) {
         <div class="banner">
-          <span>{{ 'Your room page asked to change the screen. Pick the new one here (the browser needs a click in this tab).' | t }}</span>
-          <button type="button" class="btn primary small" (click)="s.changeSource()">{{ 'Choose new screen' | t }}</button>
+          <span>{{ 'Your room page asked to change the source. Pick the new one here (the browser needs a click in this tab).' | t }}</span>
+          <button type="button" class="btn primary small" (click)="s.changeSource()">{{ 'Choose new source' | t }}</button>
         </div>
       }
 
@@ -62,17 +80,17 @@
         <span class="spacer"></span>
         @if (live()) {
           <button type="button" class="btn" [disabled]="s.changingSource()" (click)="s.changeSource()"
-                  [title]="'Share a different screen, window or tab without stopping the stream' | t">
-            {{ (s.changingSource() ? 'Choosing…' : 'Change screen / window') | t }}
+                  [title]="(sourceCamera() ? 'Switch to the next camera without stopping the stream' : 'Share a different screen, window or tab without stopping the stream') | t">
+            {{ (s.changingSource() ? 'Choosing…' : (sourceCamera() ? 'Switch camera' : 'Change screen / window')) | t }}
           </button>
         }
-        <button type="button" class="btn big" [class.primary]="!busy()" [class.danger]="busy()" [disabled]="!secure && !busy()" (click)="toggle()">
+        <button type="button" class="btn big" [class.primary]="!busy()" [class.danger]="busy()" [disabled]="!secure() && !busy()" (click)="toggle()">
           {{ (busy() ? 'Stop streaming' : 'Start streaming') | t }}
         </button>
       </div>
 
-      @if (!secure) {
-        <p class="error">{{ 'Screen capture needs HTTPS (or localhost) and a desktop Chromium-based browser.' | t }}</p>
+      @if (!secure()) {
+        <p class="error">{{ (sourceCamera() ? 'Camera access needs HTTPS (or localhost) and a browser with camera support.' : 'Screen capture needs HTTPS (or localhost) and a desktop Chromium-based browser.') | t }}</p>
       }
       @if (s.softwareEncoding()) {
         <div class="hwwarn" role="alert">
@@ -199,21 +217,36 @@
     @if (s.limits()?.allowAudio !== false) {
     <div class="card">
       <h2>{{ 'Audio' | t }}</h2>
-      <div class="field">
-        <span class="label">{{ 'Screen audio' | t }} <small>{{ 'applies on next start' | t }}</small></span>
-        <div class="seg">
-          @for (m of audioModes; track m.value) {
-            <button type="button" [class.on]="settings().audioMode === m.value" [disabled]="busy()" (click)="patch({ audioMode: m.value })">{{ m.label | t }}</button>
-          }
+      @if (sourceCamera()) {
+        <div class="field">
+          <span class="label">{{ 'Camera audio' | t }} <small>{{ 'applies on next start' | t }}</small></span>
+          <div class="seg">
+            <button type="button" [class.on]="settings().audioMode === 'none'" [disabled]="busy()" (click)="patch({ audioMode: 'none' })">{{ 'No audio' | t }}</button>
+            <button type="button" [class.on]="settings().audioMode !== 'none'" [disabled]="busy()" (click)="patch({ audioMode: 'system' })">{{ 'Microphone' | t }}</button>
+          </div>
+          <span class="hint">{{ 'Send the microphone selected below with the camera.' | t }}</span>
         </div>
-        <span class="hint">{{ audioHint() | t }}</span>
-      </div>
+      } @else {
+        <div class="field">
+          <span class="label">{{ 'Screen audio' | t }} <small>{{ 'applies on next start' | t }}</small></span>
+          <div class="seg">
+            @for (m of audioModes; track m.value) {
+              <button type="button" [class.on]="settings().audioMode === m.value" [disabled]="busy()" (click)="patch({ audioMode: m.value })">{{ m.label | t }}</button>
+            }
+          </div>
+          <span class="hint">{{ audioHint() | t }}</span>
+        </div>
+      }
 
       <div class="field">
-        <label for="device">{{ 'Extra input (mic or virtual cable)' | t }} <small>{{ 'applies on next start' | t }}</small></label>
+        <label for="device">{{ (sourceCamera() ? 'Microphone' : 'Extra input (mic or virtual cable)') | t }} <small>{{ 'applies on next start' | t }}</small></label>
         <div class="row">
           <select id="device" [disabled]="busy()" [value]="settings().audioDeviceId" (change)="patch({ audioDeviceId: $any($event.target).value })">
-            <option value="">{{ 'None' | t }}</option>
+            @if (sourceCamera()) {
+              <option value="">{{ 'Default microphone' | t }}</option>
+            } @else {
+              <option value="">{{ 'None' | t }}</option>
+            }
             @for (d of devices(); track d.deviceId; let i = $index) {
               <option [value]="d.deviceId" [selected]="d.deviceId === settings().audioDeviceId">{{ deviceLabel(d, i) }}</option>
             }
@@ -222,13 +255,15 @@
         </div>
       </div>
 
+      @if (!sourceCamera()) {
+        <div class="field">
+          <label for="sg">{{ 'Screen audio volume' | t }} <b>{{ (settings().screenAudioGain * 100).toFixed(0) }}%</b></label>
+          <input id="sg" type="range" min="0" max="1.5" step="0.05" [value]="settings().screenAudioGain"
+                 (input)="patch({ screenAudioGain: +$any($event.target).value })" />
+        </div>
+      }
       <div class="field">
-        <label for="sg">{{ 'Screen audio volume' | t }} <b>{{ (settings().screenAudioGain * 100).toFixed(0) }}%</b></label>
-        <input id="sg" type="range" min="0" max="1.5" step="0.05" [value]="settings().screenAudioGain"
-               (input)="patch({ screenAudioGain: +$any($event.target).value })" />
-      </div>
-      <div class="field">
-        <label for="dg">{{ 'Extra input volume' | t }} <b>{{ (settings().deviceGain * 100).toFixed(0) }}%</b></label>
+        <label for="dg">{{ (sourceCamera() ? 'Microphone volume' : 'Extra input volume') | t }} <b>{{ (settings().deviceGain * 100).toFixed(0) }}%</b></label>
         <input id="dg" type="range" min="0" max="1.5" step="0.05" [value]="settings().deviceGain"
                (input)="patch({ deviceGain: +$any($event.target).value })" />
       </div>
@@ -236,18 +271,20 @@
         {{ (settings().muted ? 'Audio muted: click to unmute' : 'Mute all audio') | t }}
       </button>
 
-      <details class="help">
-        <summary>{{ 'How do I exclude specific apps?' | t }}</summary>
-        <p>
-          {{ 'Browsers cannot pick apps individually. Two ways to get close:' | t }}
-        </p>
-        <ol>
-          <li><b>{{ 'Shared window only' | t }}</b>{{ ': pick it above, then share one window. Sound from other apps is left out.' | t }}</li>
-          <li>
-            <b>{{ 'Virtual audio cable' | t }}</b> {{ '(e.g. VB-CABLE): in Windows' | t }} <i>{{ 'Settings → System → Sound → Volume mixer' | t }}</i>{{ ', set the apps you want to broadcast to output to "CABLE Input". Then choose "CABLE Output" as the extra input here and set screen audio to "No screen audio". Only those apps are heard.' | t }}
-          </li>
-        </ol>
-      </details>
+      @if (!sourceCamera()) {
+        <details class="help">
+          <summary>{{ 'How do I exclude specific apps?' | t }}</summary>
+          <p>
+            {{ 'Browsers cannot pick apps individually. Two ways to get close:' | t }}
+          </p>
+          <ol>
+            <li><b>{{ 'Shared window only' | t }}</b>{{ ': pick it above, then share one window. Sound from other apps is left out.' | t }}</li>
+            <li>
+              <b>{{ 'Virtual audio cable' | t }}</b> {{ '(e.g. VB-CABLE): in Windows' | t }} <i>{{ 'Settings → System → Sound → Volume mixer' | t }}</i>{{ ', set the apps you want to broadcast to output to "CABLE Input". Then choose "CABLE Output" as the extra input here and set screen audio to "No screen audio". Only those apps are heard.' | t }}
+            </li>
+          </ol>
+        </details>
+      }
     </div>
     }
   </div>

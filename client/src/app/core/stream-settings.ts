@@ -3,6 +3,8 @@ import type { Limits } from './models';
 export type Codec = 'h264' | 'vp8' | 'vp9' | 'av1';
 export type Priority = 'motion' | 'balanced' | 'detail';
 export type AudioMode = 'none' | 'system' | 'window';
+/** What the studio captures: the screen (getDisplayMedia) or a camera (getUserMedia). */
+export type SourceKind = 'screen' | 'camera';
 
 export interface StreamSettings {
   // --- can be changed while live ---
@@ -19,6 +21,10 @@ export interface StreamSettings {
   audioMode: AudioMode;
   /** Extra audio input (microphone or virtual cable) mixed into the stream; '' = none. */
   audioDeviceId: string;
+  /** Capture source: screen, or a webcam / phone camera. */
+  source: SourceKind;
+  /** Video input for the camera source; '' = the default camera. */
+  videoDeviceId: string;
   /** Send several quality levels so the server can lower quality for viewers instead of refusing them. */
   adaptive: boolean;
 }
@@ -34,6 +40,8 @@ export const DEFAULT_SETTINGS: StreamSettings = {
   codec: 'h264',
   audioMode: 'window',
   audioDeviceId: '',
+  source: 'screen',
+  videoDeviceId: '',
   adaptive: false,
 };
 

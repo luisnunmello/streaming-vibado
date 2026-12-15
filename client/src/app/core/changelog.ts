@@ -9,6 +9,12 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.5.0',
+    entries: [
+      'Stream from a camera: the studio can now capture a webcam or the camera of the phone running it (Source → Camera), with camera switching and microphone audio.',
+    ],
+  },
+  {
     version: '1.4.0',
     entries: [
       'Stream from OBS: the room owner can now send audio and video from OBS Studio 30 or newer over WHIP, with a per-room stream key in the Studio.',

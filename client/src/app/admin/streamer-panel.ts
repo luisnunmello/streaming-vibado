@@ -19,6 +19,8 @@ export class StreamerPanel implements OnInit {
   protected readonly settings = this.s.settings;
   protected readonly local = localControls(this.s);
   protected readonly devices = signal<MediaDeviceInfo[]>([]);
+  protected readonly cameras = signal<MediaDeviceInfo[]>([]);
+  protected readonly sourceCamera = computed(() => this.settings().source === 'camera');
   // Everything below follows the account's limits, which the admin can change while this page is open.
   protected readonly presets = this.s.presetChoices;
   protected readonly resolutions = computed(() => resolutionOptions(this.s.limits()));
@@ -31,7 +33,9 @@ export class StreamerPanel implements OnInit {
     { value: 'window', label: 'Shared window only', hint: 'Only sound from the window you pick; other apps are excluded. Chrome/Edge on Windows.' },
   ];
 
-  protected readonly secure = window.isSecureContext && !!navigator.mediaDevices?.getDisplayMedia;
+  protected readonly secure = computed(
+    () => window.isSecureContext && (this.sourceCamera() ? !!navigator.mediaDevices?.getUserMedia : !!navigator.mediaDevices?.getDisplayMedia),
+  );
   protected readonly live = computed(() => this.s.state() === 'live');
   protected readonly busy = computed(() => this.s.state() !== 'idle');
   protected readonly fullscreen = signal(false);
@@ -59,10 +63,12 @@ export class StreamerPanel implements OnInit {
 
   ngOnInit(): void {
     void this.refreshDevices(false);
+    void this.refreshCameras(false);
   }
 
   protected patch(values: Partial<StreamSettings>): void {
     this.s.patch(values);
+    if (values.source === 'camera') void this.refreshCameras(false);
   }
 
   protected applyPreset(p: Preset): void {
@@ -79,6 +85,18 @@ export class StreamerPanel implements OnInit {
     } catch {
       this.devices.set([]);
     }
+  }
+
+  protected async refreshCameras(askPermission: boolean): Promise<void> {
+    try {
+      this.cameras.set(await this.s.listVideoInputs(askPermission));
+    } catch {
+      this.cameras.set([]);
+    }
+  }
+
+  protected cameraLabel(d: MediaDeviceInfo, i: number): string {
+    return d.label || `Camera ${i + 1}`;
   }
 
   protected toggle(): void {
