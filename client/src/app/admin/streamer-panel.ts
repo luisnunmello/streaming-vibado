@@ -51,21 +51,54 @@ export class StreamerPanel implements OnInit {
   protected readonly addingFriend = signal<number | null>(null);
   protected readonly friendError = signal<string | null>(null);
 
-  protected canAddFriend(p: ViewerPerson): boolean {
+  protected toggleViewers(): void {
+    this.showViewers.update((v) => !v);
+    if (this.showViewers()) void this.friends.load();
+  }
+
+  /** How the viewer list should treat this person for the signed-in user. */
+  protected requestState(p: ViewerPerson): 'anonymous' | 'self' | 'friend' | 'incoming' | 'outgoing' | 'none' {
     const me = this.auth.me();
-    return me?.role === 'user' && p.id !== null && p.id !== me.userId && !this.friends.isFriend(p.id);
+    if (me?.role !== 'user' || p.id === null) return 'anonymous';
+    if (p.id === me.userId) return 'self';
+    if (this.friends.isFriend(p.id)) return 'friend';
+    if (this.friends.hasIncoming(p.id)) return 'incoming';
+    if (this.friends.hasOutgoing(p.id)) return 'outgoing';
+    return 'none';
   }
 
-  protected isFriend(p: ViewerPerson): boolean {
-    return this.friends.isFriend(p.id);
-  }
-
-  protected async addFriend(p: ViewerPerson): Promise<void> {
+  protected async requestFriend(p: ViewerPerson): Promise<void> {
     if (p.id === null || this.addingFriend() !== null) return;
     this.addingFriend.set(p.id);
     this.friendError.set(null);
     try {
-      await this.friends.add({ id: p.id });
+      await this.friends.request({ id: p.id });
+    } catch (e: any) {
+      this.friendError.set(e?.message ?? String(e));
+    } finally {
+      this.addingFriend.set(null);
+    }
+  }
+
+  protected async acceptFriend(p: ViewerPerson): Promise<void> {
+    if (p.id === null || this.addingFriend() !== null) return;
+    this.addingFriend.set(p.id);
+    this.friendError.set(null);
+    try {
+      await this.friends.accept(p.id);
+    } catch (e: any) {
+      this.friendError.set(e?.message ?? String(e));
+    } finally {
+      this.addingFriend.set(null);
+    }
+  }
+
+  protected async declineFriend(p: ViewerPerson): Promise<void> {
+    if (p.id === null || this.addingFriend() !== null) return;
+    this.addingFriend.set(p.id);
+    this.friendError.set(null);
+    try {
+      await this.friends.decline(p.id);
     } catch (e: any) {
       this.friendError.set(e?.message ?? String(e));
     } finally {

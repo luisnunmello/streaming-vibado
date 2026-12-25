@@ -56,7 +56,7 @@
         </span>
         <span class="people">
           <button type="button" class="link" [class.on]="showViewers()" [disabled]="s.viewers() === 0"
-                  (click)="showViewers.set(!showViewers())" [attr.aria-expanded]="showViewers()" [attr.aria-label]="'Viewers' | t">
+                  (click)="toggleViewers()" [attr.aria-expanded]="showViewers()" [attr.aria-label]="'Viewers' | t">
             <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M12 4.5C7 4.5 2.7 7.6 1 12c1.7 4.4 6 7.5 11 7.5s9.3-3.1 11-7.5c-1.7-4.4-6-7.5-11-7.5zM12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>
             {{ (s.viewers() === 1 ? '{n} viewer' : '{n} viewers') | t: { n: s.viewers() } }}
           </button>
@@ -65,11 +65,19 @@
               <h2>{{ 'Watching now' | t }}</h2>
               <ul>
                 @for (p of s.viewerList().people; track $index) {
+                  @let st = requestState(p);
                   <li>
                     <span>{{ p.name }}</span>
-                    @if (canAddFriend(p)) {
-                      <button type="button" class="addf" [disabled]="addingFriend() === p.id" (click)="addFriend(p)">{{ 'Add friend' | t }}</button>
-                    } @else if (isFriend(p)) {
+                    @if (st === 'incoming') {
+                      <span class="row">
+                        <button type="button" class="addf" [disabled]="addingFriend() === p.id" (click)="acceptFriend(p)">{{ 'Accept' | t }}</button>
+                        <button type="button" class="addf" [disabled]="addingFriend() === p.id" (click)="declineFriend(p)">{{ 'Decline' | t }}</button>
+                      </span>
+                    } @else if (st === 'none') {
+                      <button type="button" class="addf" [disabled]="addingFriend() === p.id" (click)="requestFriend(p)">{{ 'Add friend' | t }}</button>
+                    } @else if (st === 'outgoing') {
+                      <small class="isfriend">{{ 'requested' | t }}</small>
+                    } @else if (st === 'friend') {
                       <small class="isfriend">{{ 'friend' | t }}</small>
                     }
                   </li>
@@ -79,7 +87,7 @@
                 <p class="more">{{ '+{n} more' | t: { n: s.viewerList().count - s.viewerList().people.length } }}</p>
               }
               @if (friendError()) {
-                <p class="friend-error">{{ friendError() }}</p>
+                <p class="friend-error">{{ friendError() | t }}</p>
               }
             </div>
           }

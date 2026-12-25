@@ -466,7 +466,11 @@ export class LiveService {
         // The owner (watching their own room through the viewer page) and the admin can always come in.
         allowed = isRoomOwner || isAdmin || (given.length === real.length && crypto.timingSafeEqual(given, real));
       } else if (room.visibility === 'friends') {
-        allowed = isRoomOwner || isAdmin || (viewerId !== null && room.ownerId !== null && areFriends(room.ownerId, viewerId));
+        // Friends-only rooms also work through their random link, so they can be shared with anyone.
+        const given = Buffer.from(typeof d.key === 'string' ? d.key : '');
+        const real = Buffer.from(room.secret);
+        const keyOk = given.length === real.length && crypto.timingSafeEqual(given, real);
+        allowed = isRoomOwner || isAdmin || keyOk || (viewerId !== null && room.ownerId !== null && areFriends(room.ownerId, viewerId));
       }
     }
     // Private/friends rooms and disabled owners look exactly like rooms that don't exist.

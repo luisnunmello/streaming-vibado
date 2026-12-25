@@ -50,7 +50,7 @@ import { APP_VERSION } from './version.js';
 import { checkNewPassword } from './password.js';
 import { autoRoomName, countRooms, createRoom, deleteRoom, getRoomById, getRoomBySlug, listFriendsRooms, listPublicRooms, listRooms, updateRoom, type Room } from './rooms.js';
 import { ingestKeyInfo, issueIngestKey, revokeIngestKey } from './ingest.js';
-import { addFriend, areFriends, listFriends, removeFriend } from './friends.js';
+import { acceptFriendRequest, areFriends, cancelFriendRequest, declineFriendRequest, listFriendRequests, listFriends, removeFriend, sendFriendRequest } from './friends.js';
 import { setPassword as setMasterPassword, verifyPassword as verifyMasterPassword } from './settings.js';
 
 type Handler = (req: Request, res: Response) => unknown | Promise<unknown>;
@@ -152,8 +152,8 @@ export function buildApi(live: LiveService, budget: BudgetManager): Router {
       createdAt: r.createdAt,
       live: info.live,
       viewers: info.viewers,
-      // The path viewers need; private rooms carry their secret in the link.
-      link: r.visibility === 'private' ? `/r/${r.slug}?key=${r.secret}` : `/r/${r.slug}`,
+      // The path viewers need: private and friends rooms carry their random secret in the link.
+      link: r.visibility === 'private' || r.visibility === 'friends' ? `/r/${r.slug}?key=${r.secret}` : `/r/${r.slug}`,
     };
   };
 
@@ -227,7 +227,7 @@ export function buildApi(live: LiveService, budget: BudgetManager): Router {
         if (room.visibility === 'private') {
           visible = mine || caller?.role === 'admin' || key === room.secret;
         } else if (room.visibility === 'friends') {
-          visible = mine || caller?.role === 'admin' || (callerId !== null && areFriends(room.ownerId, callerId));
+          visible = mine || caller?.role === 'admin' || key === room.secret || (callerId !== null && areFriends(room.ownerId, callerId));
         }
       }
       if (!room || !visible) throw new HttpError(404, 'Room not found');
@@ -442,7 +442,8 @@ ${String(req.body?.text ?? '').trim().slice(0, 600)}`);
         const room = listRooms(f.id).find((r) => r.visibility !== 'private' && live.info(r.id).live);
         return { id: f.id, name: f.name, live: room ? { slug: room.slug, name: room.name, autoName: room.name === autoRoomName(f.name), visibility: room.visibility } : null };
       });
-      res.json({ friends });
+      const { incoming, outgoing } = listFriendRequests(id);
+      res.json({ friends, incoming, outgoing });
     }),
   );
 
@@ -462,7 +463,36 @@ ${String(req.body?.text ?? '').trim().slice(0, 600)}`);
       } else {
         throw new HttpError(400, 'A user is required');
       }
-      res.status(201).json({ friend: addFriend(id, targetId) });
+      res.json(sendFriendRequest(id, targetId));
+    }),
+  );
+
+  api.post(
+    '/me/friend-requests/:id/accept',
+    requireAuth,
+    wrap((req, res) => {
+      const id = friendsOnly(res);
+      res.json({ friend: acceptFriendRequest(id, idParam(req)) });
+    }),
+  );
+
+  api.post(
+    '/me/friend-requests/:id/decline',
+    requireAuth,
+    wrap((req, res) => {
+      const id = friendsOnly(res);
+      declineFriendRequest(id, idParam(req));
+      res.json({ ok: true });
+    }),
+  );
+
+  api.delete(
+    '/me/friend-requests/:id',
+    requireAuth,
+    wrap((req, res) => {
+      const id = friendsOnly(res);
+      cancelFriendRequest(id, idParam(req));
+      res.json({ ok: true });
     }),
   );
 

@@ -9,6 +9,12 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.6.1',
+    entries: [
+      'Friends: friend requests now need the other person to accept; friends rooms now also work through a random link (friends + link).',
+    ],
+  },
+  {
     version: '1.6.0',
     entries: [
       'Friends: create an account without a code (redeem a code to stream), add friends from the viewer list or by name, and new rooms are friends-only by default. Private rooms still use a rotating secret link.',

@@ -37,6 +37,8 @@ async function join(slug, { token, key, payloadToken } = {}) {
   return { socket, reply };
 }
 
+const keyOf = (link) => new URL('http://x' + link).searchParams.get('key');
+
 before(async () => {
   server = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
     env: {
@@ -69,9 +71,9 @@ after(() => {
 describe('open registration and streaming access', () => {
   let admin;
   let host;
+  let hostId;
   let newbie;
   let newbieId;
-  let hostId;
   let hostFriendsRoom;
 
   it('people can create an account without a code, but cannot stream until a code is redeemed', async () => {
@@ -105,11 +107,14 @@ describe('open registration and streaming access', () => {
     assert.equal(redeemed.invitedByName, 'host');
     assert.equal((await api('GET', '/api/me', { token: newbie })).canStream, true);
 
-    // New rooms default to friends-only.
+    // New rooms default to friends + link, and the link carries a random code.
     const room = await api('POST', '/api/rooms', { token: host, body: { name: 'Friends room' } });
     assert.equal(room.status, 201);
     assert.equal(room.room.visibility, 'friends');
     hostFriendsRoom = room.room;
+    const key = keyOf(hostFriendsRoom.link);
+    assert.ok(key && key.length >= 20, 'the link has a long random code');
+    assert.notEqual(key, hostFriendsRoom.slug, 'the code is not the room slug');
 
     // A second redemption is refused.
     assert.equal((await api('POST', '/api/me/redeem', { token: newbie, body: { key: ref.key } })).status, 409);
@@ -139,55 +144,90 @@ describe('open registration and streaming access', () => {
     let stranger;
     let strangerId;
 
-    it('a friendless viewer cannot see or join a friends-only room', async () => {
+    it('a friendless viewer needs the random link to watch a friends-only room', async () => {
       const reg = await api('POST', '/api/register', { body: { name: 'stranger', password: 'stranger-password-1' } });
       stranger = reg.token;
       strangerId = (await api('GET', '/api/me', { token: stranger })).userId;
+
+      // Without the link code a non-friend cannot see or join it.
       assert.equal((await api('GET', `/api/rooms/${hostFriendsRoom.slug}/info`, { token: stranger })).status, 404);
-      const { socket, reply } = await join(hostFriendsRoom.slug, { payloadToken: stranger });
-      assert.equal(reply.ok, false);
-      socket.close();
-      // Not in the public lobby.
-      const lobby = await api('GET', '/api/lobbies');
-      assert.equal(lobby.rooms.some((r) => r.slug === hostFriendsRoom.slug), false);
+      const withoutKey = await join(hostFriendsRoom.slug, { payloadToken: stranger });
+      assert.equal(withoutKey.reply.ok, false);
+      withoutKey.socket.close();
+      // Still not in the public lobby.
+      assert.equal((await api('GET', '/api/lobbies')).rooms.some((r) => r.slug === hostFriendsRoom.slug), false);
+
+      // With the room's random link code, anyone can watch.
+      const key = keyOf(hostFriendsRoom.link);
+      assert.equal((await api('GET', `/api/rooms/${hostFriendsRoom.slug}/info?key=${key}`, { token: stranger })).status, 200);
+      const withKey = await join(hostFriendsRoom.slug, { payloadToken: stranger, key });
+      assert.equal(withKey.reply.ok, true);
+      assert.equal(withKey.reply.role, 'viewer');
+      withKey.socket.close();
     });
 
-    it('adding someone makes you friends both ways; friends can watch the friends-only room', async () => {
-      const added = await api('POST', '/api/me/friends', { token: host, body: { name: 'newbie' } });
-      assert.equal(added.status, 201);
-      assert.equal(added.friend.id, newbieId);
+    it('a friendship only exists after the other person accepts the request', async () => {
+      const sent = await api('POST', '/api/me/friends', { token: host, body: { name: 'newbie' } });
+      assert.equal(sent.state, 'pending');
+      assert.equal(sent.friend, undefined);
 
-      const hostFriends = await api('GET', '/api/me/friends', { token: host });
-      assert.ok(hostFriends.friends.some((f) => f.id === newbieId && f.name === 'newbie'));
-      const newbieFriends = await api('GET', '/api/me/friends', { token: newbie });
-      assert.ok(newbieFriends.friends.some((f) => f.id === hostId && f.name === 'host'));
+      // Not friends yet: the room (without the link) is still closed to the requester.
+      assert.equal((await api('GET', `/api/rooms/${hostFriendsRoom.slug}/info`, { token: newbie })).status, 404);
+      const newbieView = await api('GET', '/api/me/friends', { token: newbie });
+      assert.ok(newbieView.incoming.some((f) => f.id === hostId && f.name === 'host'));
+      assert.equal(newbieView.friends.length, 0);
+      const hostView = await api('GET', '/api/me/friends', { token: host });
+      assert.ok(hostView.outgoing.some((f) => f.id === newbieId && f.name === 'newbie'));
 
+      // The recipient accepts; now it is mutual and the friends-only room opens.
+      const acc = await api('POST', `/api/me/friend-requests/${hostId}/accept`, { token: newbie });
+      assert.equal(acc.status, 200);
+      assert.ok((await api('GET', '/api/me/friends', { token: host })).friends.some((f) => f.name === 'newbie'));
+      assert.ok((await api('GET', '/api/me/friends', { token: newbie })).friends.some((f) => f.name === 'host'));
       assert.equal((await api('GET', `/api/rooms/${hostFriendsRoom.slug}/info`, { token: newbie })).status, 200);
       const { socket, reply } = await join(hostFriendsRoom.slug, { payloadToken: newbie });
       assert.equal(reply.ok, true);
       assert.equal(reply.role, 'viewer');
       socket.close();
 
-      // Friends' rooms list and live friend status endpoints see it while it is live (not yet, so offline).
       const friendsRooms = await api('GET', '/api/rooms/friends', { token: newbie });
       assert.ok(friendsRooms.rooms.some((r) => r.slug === hostFriendsRoom.slug && r.visibility === 'friends'));
     });
 
-    it('friends can be added by user id, and removed; you cannot add yourself', async () => {
-      const added = await api('POST', '/api/me/friends', { token: host, body: { userId: strangerId } });
-      assert.equal(added.status, 201);
-      // Mutual on both sides.
-      const strangerFriends = await api('GET', '/api/me/friends', { token: stranger });
-      assert.ok(strangerFriends.friends.some((f) => f.name === 'host'));
+    it('requests can be declined or cancelled, and a mutual request accepts by itself', async () => {
+      // stranger → newbie, declined by newbie
+      assert.equal((await api('POST', '/api/me/friends', { token: stranger, body: { name: 'newbie' } })).state, 'pending');
+      assert.equal((await api('POST', `/api/me/friend-requests/${strangerId}/decline`, { token: newbie })).status, 200);
+      assert.equal((await api('GET', '/api/me/friends', { token: newbie })).friends.some((f) => f.name === 'stranger'), false);
+
+      // sent again, then cancelled by the sender
+      await api('POST', '/api/me/friends', { token: stranger, body: { name: 'newbie' } });
+      assert.equal((await api('DELETE', `/api/me/friend-requests/${newbieId}`, { token: stranger })).status, 200);
+      assert.equal((await api('GET', '/api/me/friends', { token: newbie })).incoming.some((f) => f.name === 'stranger'), false);
+
+      // Both send a request: the second one accepts the first, so they become friends.
+      await api('POST', '/api/me/friends', { token: stranger, body: { name: 'newbie' } });
+      const auto = await api('POST', '/api/me/friends', { token: newbie, body: { name: 'stranger' } });
+      assert.equal(auto.state, 'friends');
+      assert.ok((await api('GET', '/api/me/friends', { token: newbie })).friends.some((f) => f.name === 'stranger'));
+
+      // Clean up so later checks still see the stranger as a non-friend of everyone.
+      assert.equal((await api('DELETE', `/api/me/friends/${strangerId}`, { token: newbie })).status, 200);
+    });
+
+    it('friends can be removed; you cannot add yourself or an unknown person', async () => {
+      // host sends a request by user id; stranger accepts it.
+      const sent = await api('POST', '/api/me/friends', { token: host, body: { userId: strangerId } });
+      assert.equal(sent.state, 'pending');
+      assert.equal((await api('POST', `/api/me/friend-requests/${hostId}/accept`, { token: stranger })).status, 200);
+      assert.ok((await api('GET', '/api/me/friends', { token: stranger })).friends.some((f) => f.name === 'host'));
 
       assert.equal((await api('POST', '/api/me/friends', { token: host, body: { name: 'host' } })).status, 400);
       assert.equal((await api('POST', '/api/me/friends', { token: host, body: { name: 'nobody-here' } })).status, 404);
 
-      assert.equal((await api('DELETE', `/api/me/friends/${added.friend.id}`, { token: host })).status, 200);
-      const after = await api('GET', '/api/me/friends', { token: host });
-      assert.equal(after.friends.some((f) => f.name === 'stranger'), false);
-      const other = await api('GET', '/api/me/friends', { token: stranger });
-      assert.equal(other.friends.some((f) => f.name === 'host'), false);
+      assert.equal((await api('DELETE', `/api/me/friends/${strangerId}`, { token: host })).status, 200);
+      assert.equal((await api('GET', '/api/me/friends', { token: host })).friends.some((f) => f.name === 'stranger'), false);
+      assert.equal((await api('GET', '/api/me/friends', { token: stranger })).friends.some((f) => f.name === 'host'), false);
     });
 
     it('the viewer list tells signed-in viewers apart from anonymous ones', async () => {
@@ -214,7 +254,7 @@ describe('open registration and streaming access', () => {
       studio.socket.close();
     });
 
-    it('a friends-only room can become public or private; private links can be rotated', async () => {
+    it('a friends + link room can become public or private; private links can be rotated', async () => {
       const roomId = hostFriendsRoom.id;
       const info = async (slug, key) => (await api('GET', `/api/rooms/${slug}/info${key ? `?key=${key}` : ''}`)).status;
 
@@ -224,14 +264,14 @@ describe('open registration and streaming access', () => {
       assert.equal((await api('PATCH', `/api/rooms/${roomId}`, { token: host, body: { visibility: 'private' } })).status, 200);
       assert.equal(await info(hostFriendsRoom.slug), 404);
       const listed = (await api('GET', '/api/rooms', { token: host })).rooms.find((r) => r.id === roomId);
-      const oldKey = new URL('http://x' + listed.link).searchParams.get('key');
+      const oldKey = keyOf(listed.link);
       assert.ok(oldKey);
       assert.equal(await info(hostFriendsRoom.slug, oldKey), 200);
 
       assert.equal((await api('PATCH', `/api/rooms/${roomId}`, { token: host, body: { regenerateSecret: true } })).status, 200);
       assert.equal(await info(hostFriendsRoom.slug, oldKey), 404);
       const listed2 = (await api('GET', '/api/rooms', { token: host })).rooms.find((r) => r.id === roomId);
-      const newKey = new URL('http://x' + listed2.link).searchParams.get('key');
+      const newKey = keyOf(listed2.link);
       assert.ok(newKey && newKey !== oldKey);
       assert.equal(await info(hostFriendsRoom.slug, newKey), 200);
     });

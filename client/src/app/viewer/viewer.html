@@ -112,11 +112,19 @@
           <h2>{{ 'Watching now' | t }}</h2>
           <ul>
             @for (p of v.viewers().people; track $index) {
+              @let st = requestState(p);
               <li [class.me]="p.name === v.myName()">
                 <span>{{ p.name }}@if (p.name === v.myName()) { <small> · {{ 'you' | t }}</small> }</span>
-                @if (canAdd(p)) {
-                  <button type="button" class="addf" [disabled]="adding() === p.id" (click)="addFriend(p)">{{ 'Add friend' | t }}</button>
-                } @else if (isFriend(p)) {
+                @if (st === 'incoming') {
+                  <span class="row">
+                    <button type="button" class="addf" [disabled]="adding() === p.id" (click)="acceptFriend(p)">{{ 'Accept' | t }}</button>
+                    <button type="button" class="addf" [disabled]="adding() === p.id" (click)="declineFriend(p)">{{ 'Decline' | t }}</button>
+                  </span>
+                } @else if (st === 'none') {
+                  <button type="button" class="addf" [disabled]="adding() === p.id" (click)="requestFriend(p)">{{ 'Add friend' | t }}</button>
+                } @else if (st === 'outgoing') {
+                  <small>{{ 'requested' | t }}</small>
+                } @else if (st === 'friend') {
                   <small>{{ 'friend' | t }}</small>
                 }
               </li>
@@ -126,11 +134,11 @@
             <p class="more">{{ '+{n} more' | t: { n: v.viewers().count - v.viewers().people.length } }}</p>
           }
           @if (friendError()) {
-            <p class="more">{{ friendError() }}</p>
+            <p class="more">{{ friendError() | t }}</p>
           }
         </div>
       }
-      <button type="button" class="text" [class.on]="showViewers()" (click)="showViewers.set(!showViewers())" [attr.aria-label]="'Viewers' | t">
+      <button type="button" class="text" [class.on]="showViewers()" (click)="toggleViewers()" [attr.aria-label]="'Viewers' | t">
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 4.5C7 4.5 2.7 7.6 1 12c1.7 4.4 6 7.5 11 7.5s9.3-3.1 11-7.5c-1.7-4.4-6-7.5-11-7.5zM12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>
         {{ v.viewers().count }}
       </button>

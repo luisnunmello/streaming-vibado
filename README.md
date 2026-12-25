@@ -21,7 +21,7 @@ streamer browser ──WebRTC──▶ mediasoup (server) ──WebRTC──▶ 
 | `/login`, `/register`, `/activate` | everyone | Sign in; create an account without a code; activate an account with a key |
 | `/dashboard/rooms` | admin, users | Create, rename, change access (friends/private/public), copy link, new secret link, stop, delete |
 | `/dashboard/rooms/<room>` | room owner | **Studio**: stream into the room |
-| `/dashboard/friends` | users | Your friends, add by name, remove, and watch a friend's live room |
+| `/dashboard/friends` | users | Send and answer friend requests, remove friends, and watch a friend's live room |
 | `/dashboard/referrals` | users with referrals | Create and revoke referral keys |
 | `/dashboard/account` | admin, users | Change password, redeem a streaming access code, see your limits and usage |
 | `/dashboard/users` | admin | Create users, give them a limit preset (or custom limits), allow/disable streaming, edit referrals, reset passwords, disable, delete |
@@ -62,11 +62,11 @@ Keys are stored hashed, so they cannot be shown again after creation. Activation
 ## Rooms
 
 - A room has a stable address and exists until its owner deletes it; it is "live" while the owner streams.
-- **Public** rooms are listed in `/lobbies`. **Friends** rooms (the default for new rooms) are unlisted and reachable only by the owner's friends. **Private** rooms are unlisted and reachable only through their **secret link**. Generating a new link kills the old one and removes current viewers.
+- **Public** rooms are listed in `/lobbies`. **Friends** rooms (the default for new rooms) are unlisted and reachable by the owner's friends or through their **random link**. **Private** rooms are unlisted and reachable only through their **random link**. Generating a new link kills the old one and removes current viewers.
 - The owner (or the admin) can rename, change access, stop a stream, or delete the room. The admin can manage every room.
 - **One room only:** a user whose limit is a single room does not name it: it is "<name>'s room" and follows the user's name if they change it. Only its access is configurable.
 - **Share screen:** the button in the header and on the Rooms page goes straight to the studio of your room (the last one you used, or your first one, which is created for you if you have none) and opens the screen picker. If the browser no longer counts the click as a gesture, use the Start button. Accounts without streaming access see *Redeem an access code* instead.
-- **Friends:** adding someone makes you friends both ways. Add a signed-in viewer from the viewer list in the studio (or on the room page while watching), or by name under *Friends*. Friends can watch each other's friends-only rooms: the *Friends* page lists a friend's live room, and *Friends' rooms* on the Rooms page shows friends-only rooms you can watch.
+- **Friends:** adding someone sends a **friend request**; the other person must accept it (from the *Friends* page, or right in the viewer list) before you are friends. Friends can watch each other's friends + link rooms: the *Friends* page lists a friend's live room, and *Friends' rooms* on the Rooms page shows friends-only rooms you can watch.
 - **Languages:** the interface is available in English and Portuguese (EN / PT switch in the header; the choice is remembered, and the browser language is the default). Translations live in `client/src/app/core/i18n-pt.ts`, keyed by the English text, so a missing entry simply shows in English.
 
 ## Limits and bandwidth protection

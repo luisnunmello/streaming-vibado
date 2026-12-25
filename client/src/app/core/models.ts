@@ -91,6 +91,12 @@ export interface FriendView {
   live: { slug: string; name: string; autoName?: boolean; visibility: 'public' | 'friends' } | null;
 }
 
+/** A pending friend request (incoming or outgoing). */
+export interface FriendRequestView {
+  id: number;
+  name: string;
+}
+
 /** A friends-only room of one of the user's friends. */
 export interface FriendsRoom {
   slug: string;

@@ -258,6 +258,19 @@ if (version < 12) {
   `);
 }
 
+if (version < 13) {
+  // A friendship only starts after the other person accepts; pending requests are directed.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS friend_requests (
+      from_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      to_user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at   INTEGER NOT NULL,
+      PRIMARY KEY (from_user_id, to_user_id)
+    );
+    PRAGMA user_version = 13;
+  `);
+}
+
 export function all<T>(sql: string, ...params: SQLInputValue[]): T[] {
   return db.prepare(sql).all(...params) as T[];
 }

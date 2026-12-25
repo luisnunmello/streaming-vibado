@@ -57,7 +57,7 @@ import { absoluteUrl, copyText } from '../../core/util';
           <label for="rvis">{{ 'Access' | t }}</label>
           <select id="rvis" name="vis" [(ngModel)]="newVisibility">
             @if (!auth.isAdmin()) {
-              <option value="friends">{{ 'Friends only' | t }}</option>
+              <option value="friends">{{ 'Friends + link (friends, or anyone with the link)' | t }}</option>
             }
             <option value="private">{{ 'Private (secret link)' | t }}</option>
             <option value="public" [disabled]="!canPublic()">{{ 'Public (listed in the lobby)' | t }}</option>
@@ -116,7 +116,7 @@ import { absoluteUrl, copyText } from '../../core/util';
                   <td [attr.data-label]="'Owner' | t">{{ r.ownerName }}</td>
                 }
                 <td [attr.data-label]="'Access' | t">
-                  <span class="badge" [class.good]="r.visibility === 'public'">{{ r.visibility | t }}</span>
+                  <span class="badge" [class.good]="r.visibility === 'public'">{{ visibilityLabel(r.visibility) | t }}</span>
                 </td>
                 <td [attr.data-label]="'Status' | t">
                   @if (r.live) {
@@ -141,7 +141,7 @@ import { absoluteUrl, copyText } from '../../core/util';
                       }
                       @if (r.slug !== 'main') {
                         @if (r.visibility !== 'friends' && r.ownerId !== null) {
-                          <button type="button" (click)="setVisibility(r, 'friends')">{{ 'Make friends only' | t }}</button>
+                          <button type="button" (click)="setVisibility(r, 'friends')">{{ 'Make friends + link' | t }}</button>
                         }
                         @if (r.visibility !== 'private') {
                           <button type="button" (click)="setVisibility(r, 'private')">{{ 'Make private' | t }}</button>
@@ -150,7 +150,7 @@ import { absoluteUrl, copyText } from '../../core/util';
                           <button type="button" (click)="setVisibility(r, 'public')" [disabled]="!canPublicFor(r)">{{ 'Make public' | t }}</button>
                         }
                       }
-                      @if (r.visibility === 'private') {
+                      @if (r.visibility === 'private' || r.visibility === 'friends') {
                         <button type="button" (click)="newLink(r)">{{ 'New secret link (removes viewers)' | t }}</button>
                       }
                       @if (r.live) {
@@ -387,6 +387,10 @@ export class Rooms implements OnInit, OnDestroy {
     return this.canPublic();
   }
 
+  protected visibilityLabel(v: RoomView['visibility']): string {
+    return v === 'public' ? 'Public' : v === 'friends' ? 'Friends + link' : 'Private link';
+  }
+
   protected readonly loaded = signal(false);
 
   private async load(): Promise<void> {
@@ -463,7 +467,7 @@ export class Rooms implements OnInit, OnDestroy {
   protected async setVisibility(r: RoomView, next: 'public' | 'private' | 'friends'): Promise<void> {
     if (next !== 'public' && r.visibility !== next && r.viewers > 0) {
       const confirm = next === 'friends'
-        ? this.dialog.confirm('Making this room friends only removes everyone who is not your friend. Continue?', { title: 'Make room friends only', confirmLabel: 'Make friends only' })
+        ? this.dialog.confirm('Making this room friends + link removes everyone currently watching; afterwards friends and anyone with the new link can watch. Continue?', { title: 'Make room friends + link', confirmLabel: 'Make friends + link' })
         : this.dialog.confirm('Making this room private removes everyone who is watching. Continue?', { title: 'Make room private', confirmLabel: 'Make private' });
       if (!(await confirm)) return;
     }
@@ -471,7 +475,10 @@ export class Rooms implements OnInit, OnDestroy {
   }
 
   protected async newLink(r: RoomView): Promise<void> {
-    if (!(await this.dialog.confirm('The old link stops working and current viewers are removed. Continue?', { title: 'New secret link', confirmLabel: 'Create new link' }))) return;
+    const msg = r.visibility === 'friends'
+      ? 'The old link stops working and current viewers are removed. Friends can still watch. Continue?'
+      : 'The old link stops working and current viewers are removed. Continue?';
+    if (!(await this.dialog.confirm(msg, { title: 'New secret link', confirmLabel: 'Create new link' }))) return;
     return this.act(() => this.api.patch(`/api/rooms/${r.id}`, { regenerateSecret: true }));
   }
 
