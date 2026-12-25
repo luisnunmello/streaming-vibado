@@ -6,6 +6,7 @@ import type { BudgetManager } from './budget.js';
 import { config } from './config.js';
 import { getSession, onRevoke, type Principal } from './auth.js';
 import { getGlobals } from './globals.js';
+import { areFriends } from './friends.js';
 import type { Limits } from './limits.js';
 import { activeInvite } from './invites.js';
 import { autoRoomName, deleteRoom, getRoomById, getRoomBySlug, listRooms, type Room } from './rooms.js';
@@ -454,14 +455,26 @@ export class LiveService {
         (!!guestInvite && guestInvite.roomId === room.id));
     const ownerUser = room?.ownerId != null ? getUser(room.ownerId) : undefined;
 
-    let allowed = !!room && (room.ownerId === null || ownerUser?.status === 'active' && !ownerUser.restricted);
-    if (room && allowed && !owner && room.visibility === 'private') {
-      const given = Buffer.from(typeof d.key === 'string' ? d.key : '');
-      const real = Buffer.from(room.secret);
-      allowed = given.length === real.length && crypto.timingSafeEqual(given, real);
+    let allowed = !!room && (room.ownerId === null || (ownerUser?.status === 'active' && !ownerUser.restricted));
+    if (room && allowed && !owner) {
+      const isAdmin = p?.role === 'admin';
+      const viewerId = who?.role === 'user' ? who.userId! : null;
+      const isRoomOwner = viewerId !== null && viewerId === room.ownerId;
+      if (room.visibility === 'private') {
+        const given = Buffer.from(typeof d.key === 'string' ? d.key : '');
+        const real = Buffer.from(room.secret);
+        // The owner (watching their own room through the viewer page) and the admin can always come in.
+        allowed = isRoomOwner || isAdmin || (given.length === real.length && crypto.timingSafeEqual(given, real));
+      } else if (room.visibility === 'friends') {
+        allowed = isRoomOwner || isAdmin || (viewerId !== null && room.ownerId !== null && areFriends(room.ownerId, viewerId));
+      }
     }
-    // Private rooms and disabled owners look exactly like rooms that don't exist.
+    // Private/friends rooms and disabled owners look exactly like rooms that don't exist.
     if (!room || !allowed) throw new ClientError('Room not found');
+    // Streaming needs a redeemed access code (the admin, who owns the main room, always may).
+    if (owner && p?.role === 'user' && !getUser(p.userId!)?.canStream) {
+      throw new ClientError('Redeem an access code to be able to stream', 403);
+    }
 
     this.leaveRoom(peer);
     // The account the viewer page sent in its join token (or the socket's own principal).
@@ -644,11 +657,15 @@ export class LiveService {
     rt.listTimer = setTimeout(() => {
       rt.listTimer = undefined;
       const names: string[] = [];
+      const people: { id: number | null; name: string }[] = [];
       for (const id of rt.viewerIds) {
-        const n = this.peers.get(id)?.name;
-        if (n) names.push(n);
+        const peer = this.peers.get(id);
+        if (!peer?.name) continue;
+        names.push(peer.name);
+        // Signed-in viewers can be added as friends; anonymous ones have no account.
+        people.push({ id: peer.account?.role === 'user' ? peer.account.userId! : null, name: peer.name });
       }
-      this.io.to([`v:${rt.room.id}`, `o:${rt.room.id}`]).emit('viewers', { count: rt.viewerIds.size, names: names.slice(0, 200) });
+      this.io.to([`v:${rt.room.id}`, `o:${rt.room.id}`]).emit('viewers', { count: rt.viewerIds.size, names: names.slice(0, 200), people: people.slice(0, 200) });
     }, 400);
     rt.listTimer.unref();
   }
@@ -681,6 +698,7 @@ export class LiveService {
     const user = rt.room.ownerId === null ? null : getUser(rt.room.ownerId);
     if (rt.room.ownerId !== null && user?.status !== 'active') throw new ClientError('Account disabled', 403);
     if (rt.room.ownerId !== null && user?.restricted) throw new ClientError('Your account is restricted', 403);
+    if (rt.room.ownerId !== null && user && !user.canStream) throw new ClientError('Redeem an access code to be able to stream', 403);
     if (kind === 'audio' && user && !user.limits.allowAudio) throw new ClientError('Audio is not allowed for your account', 403);
     if (kind === 'video') this.checkCanStart(rt, user?.limits ?? null, user?.id ?? null);
 
@@ -717,6 +735,7 @@ export class LiveService {
     if (room.ownerId !== null) {
       if (!user || user.status !== 'active') throw new ClientError('Account disabled', 403);
       if (user.restricted) throw new ClientError('Your account is restricted', 403);
+      if (!user.canStream) throw new ClientError('Redeem an access code to be able to stream', 403);
     }
 
     let rt = this.runtimes.get(room.id);

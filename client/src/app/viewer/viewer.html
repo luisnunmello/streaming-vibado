@@ -111,12 +111,22 @@
         <div class="list" role="dialog" [attr.aria-label]="'Viewers' | t">
           <h2>{{ 'Watching now' | t }}</h2>
           <ul>
-            @for (n of v.viewers().names; track $index) {
-              <li [class.me]="n === v.myName()">{{ n }}@if (n === v.myName()) { <small> · {{ 'you' | t }}</small> }</li>
+            @for (p of v.viewers().people; track $index) {
+              <li [class.me]="p.name === v.myName()">
+                <span>{{ p.name }}@if (p.name === v.myName()) { <small> · {{ 'you' | t }}</small> }</span>
+                @if (canAdd(p)) {
+                  <button type="button" class="addf" [disabled]="adding() === p.id" (click)="addFriend(p)">{{ 'Add friend' | t }}</button>
+                } @else if (isFriend(p)) {
+                  <small>{{ 'friend' | t }}</small>
+                }
+              </li>
             }
           </ul>
-          @if (v.viewers().count > v.viewers().names.length) {
-            <p class="more">{{ '+{n} more' | t: { n: v.viewers().count - v.viewers().names.length } }}</p>
+          @if (v.viewers().count > v.viewers().people.length) {
+            <p class="more">{{ '+{n} more' | t: { n: v.viewers().count - v.viewers().people.length } }}</p>
+          }
+          @if (friendError()) {
+            <p class="more">{{ friendError() }}</p>
           }
         </div>
       }

@@ -66,6 +66,13 @@ export class AuthService {
     await this.refresh();
   }
 
+  /** Creates an account without an access code and signs in. Streaming still needs a redeemed code. */
+  async register(name: string, password: string, remember = false): Promise<void> {
+    const { token } = await this.api.post<{ token: string }>('/api/register', { name, password, remember });
+    this.api.setToken(token);
+    await this.refresh();
+  }
+
   async activate(key: string, password: string, name?: string): Promise<void> {
     const { token } = await this.api.post<{ token: string }>('/api/activate', { key, password, name });
     this.api.setToken(token);

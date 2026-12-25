@@ -16,6 +16,8 @@ export interface User {
   id: number;
   name: string;
   status: UserStatus;
+  /** Can create rooms and stream: the account was created with a code, or a code was redeemed later. */
+  canStream: boolean;
   /** What the user may do right now: their preset (or custom limits), never above the inviter's. */
   limits: Limits;
   /** The preset the user follows, or null for custom limits. */
@@ -43,6 +45,7 @@ interface UserRow {
   name: string;
   password: string | null;
   status: UserStatus;
+  can_stream: number;
   limits: string;
   preset_id: number | null;
   referral_quota: number;
@@ -93,6 +96,7 @@ const toUser = (r: UserRow): User => {
     id: r.id,
     name: r.name,
     status: r.status,
+    canStream: r.can_stream === 1,
     limits,
     presetId: base.presetName ? r.preset_id : null,
     presetName: base.presetName,
@@ -113,6 +117,12 @@ const toUser = (r: UserRow): User => {
 
 export const getUser = (id: number): User | undefined => {
   const r = get<UserRow>('SELECT * FROM users WHERE id = ?', id);
+  return r && toUser(r);
+};
+
+/** Case-insensitive, like the unique index on users.name. */
+export const getUserByName = (name: string): User | undefined => {
+  const r = get<UserRow>('SELECT * FROM users WHERE name = ?', name.trim());
   return r && toUser(r);
 };
 
@@ -239,7 +249,7 @@ export function reissueActivationKey(userId: number) {
 export function updateUser(id: number, patch: Record<string, unknown>): User {
   const user = getUser(id);
   if (!user) throw new HttpError(404, 'User not found');
-  let { limits, referralQuota, status, presetId } = user;
+  let { limits, referralQuota, status, presetId, canStream } = user;
   if (patch['presetId'] !== undefined) {
     if (patch['presetId'] === null) {
       presetId = null; // stop following the preset; keep today's limits as custom values
@@ -264,7 +274,11 @@ export function updateUser(id: number, patch: Record<string, unknown>): User {
     if (user.status === 'pending') throw new HttpError(409, 'The user has not activated the account yet');
     status = patch['status'];
   }
-  run('UPDATE users SET limits = ?, preset_id = ?, referral_quota = ?, status = ? WHERE id = ?', JSON.stringify(limits), presetId, referralQuota, status, id);
+  if (patch['canStream'] !== undefined) {
+    if (typeof patch['canStream'] !== 'boolean') throw new HttpError(400, 'canStream must be true or false');
+    canStream = patch['canStream'];
+  }
+  run('UPDATE users SET limits = ?, preset_id = ?, referral_quota = ?, status = ?, can_stream = ? WHERE id = ?', JSON.stringify(limits), presetId, referralQuota, status, canStream ? 1 : 0, id);
   return getUser(id)!;
 }
 
@@ -293,6 +307,63 @@ function findKey(key: unknown): KeyRow | undefined {
   return get<KeyRow>('SELECT * FROM keys WHERE hash = ?', hashKey(key));
 }
 
+/**
+ * Creates an account without an access code. The account can sign in, watch and make friends, but cannot
+ * stream until a code is redeemed (see redeemStreamingKey).
+ */
+export function registerAccount(nameInput: unknown, passwordInput: unknown): User {
+  const name = validateName(nameInput);
+  const password = checkNewPassword(passwordInput);
+  const preset = defaultPreset();
+  return tx(() => {
+    ensureNameFree(name);
+    const now = Date.now();
+    const { id } = run(
+      "INSERT INTO users (name, password, status, limits, preset_id, referral_quota, created_at, activated_at, can_stream) VALUES (?, ?, 'active', ?, ?, 0, ?, ?, 0)",
+      name,
+      hashPassword(password),
+      JSON.stringify(preset.limits),
+      preset.id,
+      now,
+      now,
+    );
+    return getUser(id)!;
+  });
+}
+
+/**
+ * Lets an account created without an access code unlock streaming:
+ * - an activation key issued to that account (by the administrator), or
+ * - a referral key from someone who may invite: the account becomes their invitee, follows the default
+ *   preset and its limits are capped by the inviter's.
+ */
+export function redeemStreamingKey(userId: number, keyInput: unknown): User {
+  const user = getUser(userId);
+  if (!user) throw new HttpError(404, 'User not found');
+  if (user.status !== 'active') throw new HttpError(403, 'Only active accounts can redeem a code');
+  if (user.canStream) throw new HttpError(409, 'You already have streaming access');
+  const k = findKey(keyInput);
+  if (!keyUsable(k)) throw new HttpError(404, 'This key is invalid, expired or already used');
+  return tx(() => {
+    const now = Date.now();
+    if (k.kind === 'activation') {
+      if (k.user_id !== userId) throw new HttpError(403, 'This key is for another account');
+      run('UPDATE users SET can_stream = 1 WHERE id = ?', userId);
+      run('UPDATE keys SET used_at = ?, used_by = ? WHERE id = ?', now, userId, k.id);
+      return getUser(userId)!;
+    }
+    // Referral: the inviter must still be active, and the account cannot already belong to another inviter.
+    const inviter = getUser(k.user_id);
+    if (!inviter || inviter.status !== 'active') throw new HttpError(404, 'This key is invalid, expired or already used');
+    if (user.invitedBy !== null && user.invitedBy !== inviter.id) throw new HttpError(409, 'Your account is already linked to another inviter');
+    const preset = defaultPreset();
+    const limits = clampToParent(preset.limits, inviter.limits);
+    run('UPDATE users SET can_stream = 1, invited_by = ?, preset_id = ?, limits = ?, referral_quota = 0 WHERE id = ?', inviter.id, preset.id, JSON.stringify(limits), userId);
+    run('UPDATE keys SET used_at = ?, used_by = ? WHERE id = ?', now, userId, k.id);
+    return getUser(userId)!;
+  });
+}
+
 /** What a key is for, without using it. Lets the activation page ask for the right fields. */
 export function inspectKey(key: unknown): { kind: 'activation' | 'referral'; name?: string } {
   const k = findKey(key);
@@ -312,7 +383,7 @@ export function activate(key: unknown, passwordInput: unknown, nameInput?: unkno
   return tx(() => {
     const now = Date.now();
     if (k.kind === 'activation') {
-      run("UPDATE users SET password = ?, status = 'active', activated_at = COALESCE(activated_at, ?) WHERE id = ?", hashPassword(password), now, owner.id);
+      run("UPDATE users SET password = ?, status = 'active', can_stream = 1, activated_at = COALESCE(activated_at, ?) WHERE id = ?", hashPassword(password), now, owner.id);
       run('UPDATE keys SET used_at = ?, used_by = ? WHERE id = ?', now, owner.id, k.id);
       return getUser(owner.id)!;
     }

@@ -128,6 +128,34 @@ label small {
     li {
       padding: 0.15rem 0;
       overflow-wrap: anywhere;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.4rem;
+      .addf {
+        flex: 0 0 auto;
+        padding: 0.1rem 0.45rem;
+        border-radius: 6px;
+        border: 1px solid var(--line);
+        background: var(--panel-2);
+        color: var(--text);
+        font: inherit;
+        font-size: 0.75rem;
+        cursor: pointer;
+        &:disabled {
+          opacity: 0.5;
+        }
+      }
+      .isfriend {
+        flex: 0 0 auto;
+        color: var(--muted);
+        font-size: 0.75rem;
+      }
+    }
+    .friend-error {
+      margin: 0.4rem 0 0;
+      color: #ff8b82;
+      font-size: 0.78rem;
     }
     .more {
       margin: 0.4rem 0 0;

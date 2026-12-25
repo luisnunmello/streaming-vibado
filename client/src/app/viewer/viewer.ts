@@ -3,9 +3,12 @@ import { I18nService, TPipe } from '../core/i18n.service';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Subscription, combineLatest } from 'rxjs';
 import { ApiService } from '../core/api.service';
+import { AuthService } from '../core/auth.service';
+import { FriendsService } from '../core/friends.service';
 import { localControls, StreamerRemote } from '../core/stream-controls';
 import { StreamerService } from '../core/streamer.service';
 import { ViewerService, type Quality } from '../core/viewer.service';
+import type { ViewerPerson } from '../core/models';
 import { BugReport } from '../shared/bug-report';
 import { ControlBar } from '../shared/control-bar';
 
@@ -23,6 +26,8 @@ export class Viewer implements OnInit, OnDestroy {
   protected readonly i18n = inject(I18nService);
   private readonly route = inject(ActivatedRoute);
   private readonly api = inject(ApiService);
+  protected readonly auth = inject(AuthService);
+  protected readonly friends = inject(FriendsService);
   private readonly streamer = inject(StreamerService);
   private readonly remote = inject(StreamerRemote);
   private readonly video = viewChild.required<ElementRef<HTMLVideoElement>>('video');
@@ -98,6 +103,30 @@ export class Viewer implements OnInit, OnDestroy {
 
   // ---- who is watching
   protected readonly showViewers = signal(false);
+  protected readonly adding = signal<number | null>(null);
+  protected readonly friendError = signal<string | null>(null);
+
+  protected canAdd(p: ViewerPerson): boolean {
+    const me = this.auth.me();
+    return me?.role === 'user' && p.id !== null && p.id !== me.userId && !this.friends.isFriend(p.id);
+  }
+
+  protected isFriend(p: ViewerPerson): boolean {
+    return this.friends.isFriend(p.id);
+  }
+
+  protected async addFriend(p: ViewerPerson): Promise<void> {
+    if (p.id === null || this.adding() !== null) return;
+    this.adding.set(p.id);
+    this.friendError.set(null);
+    try {
+      await this.friends.add({ id: p.id });
+    } catch (e: any) {
+      this.friendError.set(e?.message ?? String(e));
+    } finally {
+      this.adding.set(null);
+    }
+  }
   /** Anonymous visitor who has not picked a nickname yet: asked before joining. */
   protected readonly askName = signal(false);
   protected readonly nickInput = signal('');
@@ -124,6 +153,7 @@ export class Viewer implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    void this.auth.ensureLoaded();
     this.sub = combineLatest([this.route.paramMap, this.route.queryParamMap]).subscribe(([params, query]) => {
       const slug = params.get('slug') ?? '';
       const key = query.get('key') ?? undefined;

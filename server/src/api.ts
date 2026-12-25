@@ -12,11 +12,14 @@ import {
   createReferral,
   deleteUser,
   getUser,
+  getUserByName,
   inspectKey,
   invitedBy,
   listUsers,
   listReferrals,
   monthlyBytes,
+  redeemStreamingKey,
+  registerAccount,
   reissueActivationKey,
   referralsUsed,
   revokeReferral,
@@ -45,8 +48,9 @@ import { countOpenBugs, createBug, deleteBug, getShot, listBugs, removeShot, upd
 import { notifyAdmin } from './notify.js';
 import { APP_VERSION } from './version.js';
 import { checkNewPassword } from './password.js';
-import { autoRoomName, countRooms, createRoom, deleteRoom, getRoomById, getRoomBySlug, listPublicRooms, listRooms, updateRoom, type Room } from './rooms.js';
+import { autoRoomName, countRooms, createRoom, deleteRoom, getRoomById, getRoomBySlug, listFriendsRooms, listPublicRooms, listRooms, updateRoom, type Room } from './rooms.js';
 import { ingestKeyInfo, issueIngestKey, revokeIngestKey } from './ingest.js';
+import { addFriend, areFriends, listFriends, removeFriend } from './friends.js';
 import { setPassword as setMasterPassword, verifyPassword as verifyMasterPassword } from './settings.js';
 
 type Handler = (req: Request, res: Response) => unknown | Promise<unknown>;
@@ -157,6 +161,7 @@ export function buildApi(live: LiveService, budget: BudgetManager): Router {
     id: g.id,
     name: g.name,
     status: g.status,
+    canStream: g.canStream,
     restricted: g.restricted,
     restrictedReason: g.restrictedReason,
     restrictedById: g.restrictedBy,
@@ -213,11 +218,19 @@ export function buildApi(live: LiveService, budget: BudgetManager): Router {
       const room = getRoomBySlug(String(req.params['slug']));
       const owner = room?.ownerId != null ? getUser(room.ownerId) : undefined;
       const key = typeof req.query['key'] === 'string' ? req.query['key'] : '';
-      const visible = !!room && (room.ownerId === null || (owner?.status === 'active' && !owner.restricted)) && (room.visibility === 'public' || key === room.secret);
-      if (!room || !visible) throw new HttpError(404, 'Room not found');
-      // `mine`: the caller is signed in and owns this room (the admin owns the main room), so the viewer page can offer streamer controls.
       const caller = getSession(bearer(req));
-      const mine = !!caller && ((caller.role === 'admin' && room.ownerId === null) || (caller.role === 'user' && caller.userId === room.ownerId));
+      const callerId = caller?.role === 'user' ? caller.userId! : null;
+      // `mine`: the caller is signed in and owns this room (the admin owns the main room), so the viewer page can offer streamer controls.
+      const mine = !!caller && ((caller.role === 'admin' && room?.ownerId === null) || (caller.role === 'user' && caller.userId === room?.ownerId));
+      let visible = !!room && (room.ownerId === null || (owner?.status === 'active' && !owner.restricted));
+      if (room && visible && room.ownerId !== null) {
+        if (room.visibility === 'private') {
+          visible = mine || caller?.role === 'admin' || key === room.secret;
+        } else if (room.visibility === 'friends') {
+          visible = mine || caller?.role === 'admin' || (callerId !== null && areFriends(room.ownerId, callerId));
+        }
+      }
+      if (!room || !visible) throw new HttpError(404, 'Room not found');
       res.json({ name: room.name, slug: room.slug, ownerName: owner?.name ?? 'Admin', autoName: !!owner && room.name === autoRoomName(owner.name), visibility: room.visibility, mine, ...live.info(room.id) });
     }),
   );
@@ -244,6 +257,22 @@ export function buildApi(live: LiveService, budget: BudgetManager): Router {
       done(!!principal);
       if (!principal) throw new HttpError(401, 'Wrong name or password');
       res.json({ token: createSession(principal, req.body?.remember === true), role: principal.role });
+    }),
+  );
+
+  api.post(
+    '/register',
+    wrap((req, res) => {
+      const done = throttle(req, 'register');
+      let user: User;
+      try {
+        user = registerAccount(req.body?.name, req.body?.password);
+      } catch (e) {
+        done(false);
+        throw e;
+      }
+      done(true);
+      res.status(201).json({ token: createSession({ role: 'user', userId: user.id }, req.body?.remember === true), role: 'user' });
     }),
   );
 
@@ -295,7 +324,7 @@ export function buildApi(live: LiveService, budget: BudgetManager): Router {
     wrap((_req, res) => {
       const p = principalOf(res);
       if (p.role === 'admin') {
-        res.json({ role: 'admin', name: 'admin', limits: null, pendingAppeals: countPendingAppeals(), openBugs: countOpenBugs() });
+        res.json({ role: 'admin', name: 'admin', limits: null, canStream: true, pendingAppeals: countPendingAppeals(), openBugs: countOpenBugs() });
         return;
       }
       if (p.role === 'guest') {
@@ -307,6 +336,7 @@ export function buildApi(live: LiveService, budget: BudgetManager): Router {
           role: 'guest',
           name: userName(inv.creatorId),
           limits: creator?.limits ?? null,
+          canStream: true,
           guest: { inviteId: inv.id, endsAt: inv.endsAt, creatorName: userName(inv.creatorId), room: roomView(room) },
         });
         return;
@@ -317,6 +347,7 @@ export function buildApi(live: LiveService, budget: BudgetManager): Router {
         role: 'user',
         userId: g.id,
         name: g.name,
+        canStream: g.canStream,
         restricted: g.restricted,
         restrictedReason: g.restrictedReason,
         appealStatus: g.appealStatus,
@@ -374,6 +405,77 @@ ${String(req.body?.text ?? '').trim().slice(0, 600)}`);
     }),
   );
 
+  api.post(
+    '/me/redeem',
+    requireAuth,
+    wrap((req, res) => {
+      const p = principalOf(res);
+      if (p.role !== 'user') throw new HttpError(403, 'Only users can redeem access codes');
+      const done = throttle(req, 'redeem');
+      let user: User;
+      try {
+        user = redeemStreamingKey(p.userId!, req.body?.key);
+      } catch (e) {
+        done(false);
+        throw e;
+      }
+      done(true);
+      res.json({ canStream: user.canStream, limits: user.limits, invitedByName: user.invitedBy ? userName(user.invitedBy) : null });
+    }),
+  );
+
+  // ---------------------------------------------------------------- friends
+
+  const friendsOnly = (res: Response): number => {
+    const p = principalOf(res);
+    if (p.role !== 'user') throw new HttpError(403, 'Only users have friends');
+    return p.userId!;
+  };
+
+  api.get(
+    '/me/friends',
+    requireAuth,
+    wrap((_req, res) => {
+      const id = friendsOnly(res);
+      const friends = listFriends(id).map((f) => {
+        // A friend's live room the caller can watch: public or friends-only (private links are not shared).
+        const room = listRooms(f.id).find((r) => r.visibility !== 'private' && live.info(r.id).live);
+        return { id: f.id, name: f.name, live: room ? { slug: room.slug, name: room.name, autoName: room.name === autoRoomName(f.name), visibility: room.visibility } : null };
+      });
+      res.json({ friends });
+    }),
+  );
+
+  api.post(
+    '/me/friends',
+    requireAuth,
+    wrap((req, res) => {
+      const id = friendsOnly(res);
+      let targetId: number;
+      if (req.body?.userId !== undefined) {
+        targetId = Number(req.body.userId);
+        if (!Number.isInteger(targetId)) throw new HttpError(400, 'Invalid user');
+      } else if (typeof req.body?.name === 'string') {
+        const target = getUserByName(req.body.name);
+        if (!target) throw new HttpError(404, 'User not found');
+        targetId = target.id;
+      } else {
+        throw new HttpError(400, 'A user is required');
+      }
+      res.status(201).json({ friend: addFriend(id, targetId) });
+    }),
+  );
+
+  api.delete(
+    '/me/friends/:id',
+    requireAuth,
+    wrap((req, res) => {
+      const id = friendsOnly(res);
+      removeFriend(id, idParam(req));
+      res.json({ ok: true });
+    }),
+  );
+
   // ---------------------------------------------------------------- referrals (users)
 
   const userOnly = (res: Response): number => {
@@ -411,6 +513,29 @@ ${String(req.body?.text ?? '').trim().slice(0, 600)}`);
 
   // ---------------------------------------------------------------- rooms (owner or admin)
 
+  /** Friends-only rooms of the signed-in user's friends (shown on the rooms page). */
+  api.get(
+    '/rooms/friends',
+    requireAuth,
+    wrap((_req, res) => {
+      const p = principalOf(res);
+      if (p.role !== 'user') {
+        res.json({ rooms: [] });
+        return;
+      }
+      const rooms = listFriendsRooms(p.userId!).map((r) => ({
+        slug: r.slug,
+        name: r.name,
+        ownerName: r.ownerName,
+        autoName: r.name === autoRoomName(r.ownerName),
+        visibility: r.visibility,
+        ...live.info(r.id),
+      }));
+      rooms.sort((a, b) => Number(b.live) - Number(a.live) || b.viewers - a.viewers || a.name.localeCompare(b.name));
+      res.json({ rooms });
+    }),
+  );
+
   api.get(
     '/rooms',
     requireAuth,
@@ -437,14 +562,17 @@ ${String(req.body?.text ?? '').trim().slice(0, 600)}`);
       const p = principalOf(res);
       const ownerId = p.role === 'admin' ? null : p.userId!;
       let roomName: unknown = req.body?.name;
+      // New rooms default to friends-only for users; the admin has no friends, so their new rooms default to public.
+      const visibility = req.body?.visibility ?? (ownerId === null ? 'public' : 'friends');
       if (ownerId !== null) {
         const owner = getUser(ownerId)!;
         const limits = owner.limits;
+        if (!owner.canStream) throw new HttpError(403, 'Redeem an access code to be able to stream');
         if (limits.maxRooms === 1) roomName = autoRoomName(owner.name); // a single room is named after its owner
         if (countRooms(ownerId) >= limits.maxRooms) throw new HttpError(403, `You can have at most ${limits.maxRooms} room(s)`);
-        if (req.body?.visibility === 'public' && !limits.allowPublicRooms) throw new HttpError(403, 'Public rooms are not allowed for your account');
+        if (visibility === 'public' && !limits.allowPublicRooms) throw new HttpError(403, 'Public rooms are not allowed for your account');
       }
-      res.status(201).json({ room: roomView(createRoom(ownerId, roomName, req.body?.visibility)) });
+      res.status(201).json({ room: roomView(createRoom(ownerId, roomName, visibility)) });
     }),
   );
 
@@ -458,14 +586,14 @@ ${String(req.body?.text ?? '').trim().slice(0, 600)}`);
       if (p.role === 'user' && body.name !== undefined && getUser(p.userId!)!.limits.maxRooms === 1) {
         throw new HttpError(400, 'Your room is named after you, so its name cannot be changed');
       }
-      if (room.slug === 'main' && body.visibility === 'private') throw new HttpError(400, 'The main room is always public');
+      if (room.slug === 'main' && body.visibility !== undefined && body.visibility !== 'public') throw new HttpError(400, 'The main room is always public');
       if (p.role === 'user' && body.visibility === 'public' && !getUser(p.userId!)!.limits.allowPublicRooms) {
         throw new HttpError(403, 'Public rooms are not allowed for your account');
       }
       const updated = updateRoom(room.id, { name: body.name, visibility: body.visibility, regenerateSecret: body.regenerateSecret });
       live.updateRoomSnapshot(updated);
-      // A new link or a switch to private removes whoever is watching with the old access.
-      if (body.regenerateSecret === true || (room.visibility === 'public' && updated.visibility === 'private')) {
+      // A new link, or a switch away from public, removes whoever is watching with the old access.
+      if (body.regenerateSecret === true || (updated.visibility !== room.visibility && updated.visibility !== 'public')) {
         live.kickViewers(room.id, 'The room link was changed by its owner');
       }
       res.json({ room: roomView(updated) });
@@ -678,6 +806,7 @@ ${String(req.body?.text ?? '').trim().slice(0, 600)}`);
           live.stopUserStreams('This account was disabled', gid);
         }
       }
+      if (req.body?.canStream === false) live.stopUserStreams('Streaming was disabled for this account', id);
       res.json({ user: userView(getUser(user.id)!) });
     }),
   );

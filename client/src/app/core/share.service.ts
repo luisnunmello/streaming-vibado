@@ -36,13 +36,14 @@ export class ShareService {
   async shareScreen(): Promise<void> {
     const me = this.auth.me();
     if (!me) throw new Error('Not signed in');
+    if (me.role === 'user' && me.canStream === false) throw new Error('Redeem an access code to be able to stream');
     const { rooms } = await this.api.get<{ rooms: RoomView[] }>('/api/rooms');
     // a guest only sees the room they were invited to
     const mine = me.role === 'guest' ? rooms : rooms.filter((r) => (me.role === 'admin' ? r.ownerId === null : r.ownerId === me.userId));
     let target = mine.find((r) => r.slug === this.lastUsed()) ?? mine.find((r) => r.live) ?? mine[0];
     if (!target) {
-      // first time: a private room (secret link) that is named after the user
-      ({ room: target } = await this.api.post<{ room: RoomView }>('/api/rooms', { name: `${me.name}'s room`, visibility: 'private' }));
+      // first time: a friends-only room named after the user (the default for new rooms)
+      ({ room: target } = await this.api.post<{ room: RoomView }>('/api/rooms', { name: `${me.name}'s room`, visibility: 'friends' }));
     }
     this.remember(target.slug);
     await this.router.navigate(['/dashboard/rooms', target.slug], { queryParams: { share: 1 } });

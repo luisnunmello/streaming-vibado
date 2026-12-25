@@ -19,6 +19,8 @@ export interface Me {
   userId?: number;
   /** null for the admin (no per-account limits). */
   limits: Limits | null;
+  /** Whether this account can create rooms and stream (a code was redeemed or the account was created with one). */
+  canStream?: boolean;
   referrals?: { quota: number; used: number };
   monthBytes?: number;
   invitedByName?: string | null;
@@ -58,7 +60,7 @@ export interface RoomView {
   id: string;
   slug: string;
   name: string;
-  visibility: 'public' | 'private';
+  visibility: 'public' | 'private' | 'friends';
   ownerId: number | null;
   ownerName: string;
   createdAt: number;
@@ -76,10 +78,36 @@ export interface LobbyRoom {
   viewers: number;
 }
 
+/** A signed-in viewer (or streamer) in the viewer list. `id` is null for anonymous viewers. */
+export interface ViewerPerson {
+  id: number | null;
+  name: string;
+}
+
+/** A friend, with the live room (public or friends-only) they are streaming right now, if any. */
+export interface FriendView {
+  id: number;
+  name: string;
+  live: { slug: string; name: string; autoName?: boolean; visibility: 'public' | 'friends' } | null;
+}
+
+/** A friends-only room of one of the user's friends. */
+export interface FriendsRoom {
+  slug: string;
+  name: string;
+  ownerName: string;
+  autoName?: boolean;
+  live: boolean;
+  viewers: number;
+  visibility: 'friends';
+}
+
 export interface UserView {
   id: number;
   name: string;
   status: 'pending' | 'active' | 'disabled';
+  /** Can create rooms and stream. */
+  canStream: boolean;
   /** What the user may do right now. */
   limits: Limits;
   /** The preset the user follows; null = custom limits. */

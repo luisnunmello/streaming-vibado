@@ -30,6 +30,24 @@ import { SoundSettings } from '../../shared/sound-settings';
               <p class="error msg">{{ nameError() }}</p>
             }
           </form>
+          <div class="card">
+            <h2>{{ 'Streaming access' | t }}</h2>
+            @if (m.canStream) {
+              <p><span class="badge good">{{ 'allowed' | t }}</span> {{ 'You can create rooms and stream.' | t }}</p>
+            } @else {
+              <p class="muted">{{ 'You can watch streams and add friends right now. To stream, redeem an access code.' | t }}</p>
+              <form class="row" (ngSubmit)="redeem()">
+                <input type="text" name="code" [(ngModel)]="code" [placeholder]="'Access code' | t" autocomplete="off" />
+                <button class="btn primary" type="submit" [class.busy]="busyRedeem()" [disabled]="busyRedeem() || !code.trim()">{{ 'Redeem' | t }}</button>
+              </form>
+              @if (redeemError()) {
+                <p class="error">{{ redeemError() }}</p>
+              }
+            }
+            @if (redeemMsg()) {
+              <p class="notice">{{ redeemMsg() }}</p>
+            }
+          </div>
         }
       }
       <div class="card">
@@ -90,6 +108,27 @@ export class Account {
   protected readonly busy = signal(false);
   protected readonly nameMsg = signal<string | null>(null);
   protected readonly nameError = signal<string | null>(null);
+  protected code = '';
+  protected readonly busyRedeem = signal(false);
+  protected readonly redeemError = signal<string | null>(null);
+  protected readonly redeemMsg = signal<string | null>(null);
+
+  protected async redeem(): Promise<void> {
+    if (!this.code.trim() || this.busyRedeem()) return;
+    this.busyRedeem.set(true);
+    this.redeemError.set(null);
+    this.redeemMsg.set(null);
+    try {
+      await this.api.post('/api/me/redeem', { key: this.code.trim() });
+      await this.auth.refresh();
+      this.code = '';
+      this.redeemMsg.set('Access code redeemed. You can now stream.');
+    } catch (e: any) {
+      this.redeemError.set(e?.message ?? String(e));
+    } finally {
+      this.busyRedeem.set(false);
+    }
+  }
 
   protected async saveName(): Promise<void> {
     this.busy.set(true);

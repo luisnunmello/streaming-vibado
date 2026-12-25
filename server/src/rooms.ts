@@ -3,7 +3,7 @@ import { all, get, run } from './db.js';
 import { HttpError } from './errors.js';
 import { randomToken } from './keys.js';
 
-export type Visibility = 'public' | 'private';
+export type Visibility = 'public' | 'private' | 'friends';
 
 export interface Room {
   id: string;
@@ -48,7 +48,7 @@ export function validateRoomName(name: unknown): string {
 }
 
 export function validateVisibility(v: unknown): Visibility {
-  if (v !== 'public' && v !== 'private') throw new HttpError(400, 'visibility must be "public" or "private"');
+  if (v !== 'public' && v !== 'private' && v !== 'friends') throw new HttpError(400, 'visibility must be "public", "friends" or "private"');
   return v;
 }
 
@@ -104,9 +104,24 @@ export function listPublicRooms(): (Room & { ownerName: string })[] {
   return rows.map((r) => ({ ...toRoom(r), ownerName: r.owner_name ?? 'Admin' }));
 }
 
+/** friends-only rooms of the user's friends (active, not restricted owners). */
+export function listFriendsRooms(userId: number): (Room & { ownerName: string })[] {
+  const rows = all<RoomRow & { owner_name: string }>(
+    `SELECT r.*, u.name AS owner_name
+     FROM rooms r
+     JOIN users u ON u.id = r.owner_id
+     JOIN friendships f ON f.user_id = ? AND f.friend_id = r.owner_id
+     WHERE r.visibility = 'friends' AND u.status = 'active' AND u.restricted = 0
+     ORDER BY r.created_at`,
+    userId,
+  );
+  return rows.map((r) => ({ ...toRoom(r), ownerName: r.owner_name }));
+}
+
 export function createRoom(ownerId: number | null, nameInput: unknown, visibilityInput: unknown): Room {
   const name = validateRoomName(nameInput);
-  const visibility = validateVisibility(visibilityInput);
+  // New rooms default to friends-only: the owner's friends can watch, nobody else.
+  const visibility = visibilityInput === undefined || visibilityInput === null ? 'friends' : validateVisibility(visibilityInput);
   const id = crypto.randomUUID();
   run(
     'INSERT INTO rooms (id, slug, name, owner_id, visibility, secret, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',

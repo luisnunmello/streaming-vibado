@@ -24,6 +24,7 @@ import { LangSwitch } from './lang-switch';
         @if (auth.me(); as me) {
           <a routerLink="/dashboard" class="btn small">{{ me.name }} · {{ 'Dashboard' | t }}</a>
         } @else {
+          <a routerLink="/register" class="link">{{ 'Create account' | t }}</a>
           <a routerLink="/activate" class="link">{{ 'Have a key?' | t }}</a>
           <a routerLink="/login" class="btn small primary">{{ 'Sign in' | t }}</a>
         }

@@ -143,6 +143,9 @@ const CUSTOM = 'custom';
                     <span class="badge warn" [title]="'This user appealed their restriction. Open Edit to read it.' | t">{{ 'appeal' | t }}</span>
                   }
                   <span class="badge" [class.good]="u.status === 'active'" [class.warn]="u.status === 'pending'" [class.bad]="u.status === 'disabled'">{{ u.status | t }}</span>
+                  @if (!u.canStream) {
+                    <span class="badge warn" [title]="'This account can watch and make friends, but needs a redeemed access code to stream.' | t">{{ 'no streaming' | t }}</span>
+                  }
                 </td>
                 <td [attr.data-label]="'Limits' | t">
                   @if (u.presetName) {
@@ -197,6 +200,7 @@ const CUSTOM = 'custom';
                         <button type="button" class="btn primary small" (click)="save(u)">{{ 'Save changes' | t }}</button>
                         <span class="spacer"></span>
                         <button type="button" class="btn small" (click)="reissue(u)">{{ (u.status === 'pending' ? 'New activation key' : 'Reset password (new key)') | t }}</button>
+                        <button type="button" class="btn small" (click)="setCanStream(u, !u.canStream)">{{ (u.canStream ? 'Disable streaming' : 'Allow streaming') | t }}</button>
                         @if (u.status === 'disabled') {
                           <button type="button" class="btn small" (click)="setStatus(u, 'active')">{{ 'Enable' | t }}</button>
                         } @else if (u.status === 'active') {
@@ -724,6 +728,10 @@ export class Users implements OnInit, OnDestroy {
       const r = await this.api.post<{ key: string; link: string }>(`/api/admin/users/${u.id}/key`);
       this.reveal.set({ title: `New activation key for ${u.name}`, key: r.key, link: r.link });
     });
+  }
+
+  protected setCanStream(u: UserView, canStream: boolean): Promise<void> {
+    return this.act(() => this.api.patch(`/api/admin/users/${u.id}`, { canStream }));
   }
 
   protected setStatus(u: UserView, status: 'active' | 'disabled', cascade = false): Promise<void> {

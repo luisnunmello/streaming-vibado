@@ -225,6 +225,39 @@ if (version < 11) {
   `);
 }
 
+if (version < 12) {
+  // Accounts can be created without an access code, but streaming needs a redeemed code (can_stream).
+  // Friendships are mutual; every pair is stored in both directions.
+  // The rooms table is rebuilt to allow visibility 'friends': SQLite cannot relax a CHECK constraint in place.
+  db.exec(`
+    PRAGMA foreign_keys = OFF;
+    BEGIN;
+    ALTER TABLE users ADD COLUMN can_stream INTEGER NOT NULL DEFAULT 1;
+    CREATE TABLE IF NOT EXISTS friendships (
+      user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      friend_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, friend_id)
+    );
+    CREATE TABLE rooms_new (
+      id         TEXT PRIMARY KEY,
+      slug       TEXT NOT NULL UNIQUE,
+      name       TEXT NOT NULL,
+      owner_id   INTEGER REFERENCES users(id) ON DELETE CASCADE,
+      visibility TEXT NOT NULL CHECK (visibility IN ('public','private','friends')),
+      secret     TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    INSERT INTO rooms_new (id, slug, name, owner_id, visibility, secret, created_at)
+      SELECT id, slug, name, owner_id, visibility, secret, created_at FROM rooms;
+    DROP TABLE rooms;
+    ALTER TABLE rooms_new RENAME TO rooms;
+    PRAGMA user_version = 12;
+    COMMIT;
+    PRAGMA foreign_keys = ON;
+  `);
+}
+
 export function all<T>(sql: string, ...params: SQLInputValue[]): T[] {
   return db.prepare(sql).all(...params) as T[];
 }

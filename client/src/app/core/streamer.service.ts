@@ -2,7 +2,7 @@ import { Injectable, computed, effect, inject, signal, untracked } from '@angula
 import { SoundService } from './sound.service';
 import { Device, type types } from 'mediasoup-client';
 import { ApiService } from './api.service';
-import type { Limits } from './models';
+import type { Limits, ViewerPerson } from './models';
 import { SignalingService } from './signaling.service';
 import {
   DEFAULT_SETTINGS,
@@ -48,7 +48,7 @@ export class StreamerService {
   readonly notice = signal<string | null>(null);
   readonly viewers = signal(0);
   /** Who is watching (names come a moment after the count; capped at 200 by the server). */
-  readonly viewerList = signal<{ count: number; names: string[] }>({ count: 0, names: [] });
+  readonly viewerList = signal<{ count: number; names: string[]; people: ViewerPerson[] }>({ count: 0, names: [], people: [] });
   readonly preview = signal<MediaStream | null>(null);
   readonly stats = signal<StreamStats | null>(null);
   /** Native size of the captured surface. */
@@ -240,7 +240,9 @@ export class StreamerService {
         this.viewers.set(n);
         if (this.state() === 'live') this.sound.play(n > before ? 'viewerJoin' : n < before ? 'viewerLeave' : 'viewerJoin');
       }),
-      this.sig.on<{ count: number; names: string[] }>('viewers', (v) => this.viewerList.set(v)),
+      this.sig.on<{ count: number; names: string[]; people?: ViewerPerson[] }>('viewers', (v) =>
+        this.viewerList.set({ count: v.count, names: v.names ?? [], people: v.people ?? [] }),
+      ),
       // The studio was moved to another window: this one stops and lets go of the room.
       this.sig.on<{ reason?: string }>('ownerTaken', (d) => {
         this.error.set(d?.reason === 'obs' ? 'Your room is now streaming from OBS, so the studio stopped.' : 'This studio was moved to another window.');
@@ -371,7 +373,7 @@ export class StreamerService {
     this.settingsReady = false;
     this.changeRequested.set(false);
     this.viewers.set(0);
-    this.viewerList.set({ count: 0, names: [] });
+    this.viewerList.set({ count: 0, names: [], people: [] });
     this.room.set(null);
     this.limits.set(null);
     this.error.set(null);

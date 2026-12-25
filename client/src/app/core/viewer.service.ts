@@ -1,6 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { Device, type types } from 'mediasoup-client';
 import { ApiService } from './api.service';
+import type { ViewerPerson } from './models';
 import { SignalingService } from './signaling.service';
 
 export interface ViewerStats {
@@ -41,7 +42,7 @@ export class ViewerService {
   readonly trackCount = signal(0);
 
   /** Everyone watching (names are nicknames for anonymous viewers). */
-  readonly viewers = signal<{ count: number; names: string[] }>({ count: 0, names: [] });
+  readonly viewers = signal<{ count: number; names: string[]; people: ViewerPerson[] }>({ count: 0, names: [], people: [] });
   /** The name this viewer has in the list, as the server settled it. */
   readonly myName = signal<string | null>(null);
 
@@ -103,7 +104,7 @@ export class ViewerService {
     this.slug = slug;
     this.key = key;
     this.nickname = nickname;
-    this.viewers.set({ count: 0, names: [] });
+    this.viewers.set({ count: 0, names: [], people: [] });
     this.blocked = false;
     this.lostAt = null;
     this.problem.set(null);
@@ -126,7 +127,9 @@ export class ViewerService {
         this.note(`stream live=${s.live}`);
         this.live.set(s.live);
       }),
-      this.sig.on<{ count: number; names: string[] }>('viewers', (v) => this.viewers.set(v)),
+      this.sig.on<{ count: number; names: string[]; people?: ViewerPerson[] }>('viewers', (v) =>
+        this.viewers.set({ count: v.count, names: v.names ?? [], people: v.people ?? [] }),
+      ),
       this.sig.on<{ producerId: string }>('newProducer', ({ producerId }) => {
         this.note('newProducer');
         void this.consume(producerId, this.generation);

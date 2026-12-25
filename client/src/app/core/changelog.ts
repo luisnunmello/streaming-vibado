@@ -9,6 +9,12 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.6.0',
+    entries: [
+      'Friends: create an account without a code (redeem a code to stream), add friends from the viewer list or by name, and new rooms are friends-only by default. Private rooms still use a rotating secret link.',
+    ],
+  },
+  {
     version: '1.5.0',
     entries: [
       'Stream from a camera: the studio can now capture a webcam or the camera of the phone running it (Source → Camera), with camera switching and microphone audio.',

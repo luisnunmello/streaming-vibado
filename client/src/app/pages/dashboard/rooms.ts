@@ -1,10 +1,10 @@
 import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { ApiService } from '../../core/api.service';
 import { DialogService } from '../../core/dialog.service';
 import { AuthService } from '../../core/auth.service';
-import type { RoomView } from '../../core/models';
+import type { FriendsRoom, RoomView } from '../../core/models';
 import { I18nService, TPipe } from '../../core/i18n.service';
 import { ShareService } from '../../core/share.service';
 import { Modal } from '../../shared/modal';
@@ -22,11 +22,21 @@ import { absoluteUrl, copyText } from '../../core/util';
     <div class="head row">
       <h1 class="page-title">{{ 'Rooms' | t }}</h1>
       <span class="spacer"></span>
-      @if (auth.me()?.role !== 'guest' && !(singleRoom() && ownCount() >= 1)) {
+      @if (canStream() && auth.me()?.role !== 'guest' && !(singleRoom() && ownCount() >= 1)) {
         <button type="button" class="btn" [disabled]="full()" [title]="full() ? ('You have reached your room limit.' | t) : ''" (click)="openNew()">{{ 'New room' | t }}</button>
       }
-      <button type="button" class="btn primary" [disabled]="sharing()" (click)="share()">{{ 'Share screen' | t }}</button>
+      @if (canStream()) {
+        <button type="button" class="btn primary" [disabled]="sharing()" (click)="share()">{{ 'Share screen' | t }}</button>
+      } @else {
+        <a routerLink="/dashboard/account" class="btn primary">{{ 'Redeem an access code' | t }}</a>
+      }
     </div>
+
+    @if (!canStream()) {
+      <div class="card">
+        <p class="muted">{{ 'You can watch streams and add friends. To create rooms and stream, redeem an access code.' | t }}</p>
+      </div>
+    }
 
 
     @if (error() && !newOpen()) {
@@ -46,8 +56,11 @@ import { absoluteUrl, copyText } from '../../core/util';
         <div class="field">
           <label for="rvis">{{ 'Access' | t }}</label>
           <select id="rvis" name="vis" [(ngModel)]="newVisibility">
-            <option value="public" [disabled]="!canPublic()">{{ 'Public (listed in the lobby)' | t }}</option>
+            @if (!auth.isAdmin()) {
+              <option value="friends">{{ 'Friends only' | t }}</option>
+            }
             <option value="private">{{ 'Private (secret link)' | t }}</option>
+            <option value="public" [disabled]="!canPublic()">{{ 'Public (listed in the lobby)' | t }}</option>
           </select>
         </div>
         @if (auth.me()?.limits; as l) {
@@ -127,9 +140,15 @@ import { absoluteUrl, copyText } from '../../core/util';
                         <button type="button" (click)="startRename(r)">{{ 'Rename' | t }}</button>
                       }
                       @if (r.slug !== 'main') {
-                        <button type="button" (click)="toggleVisibility(r)" [disabled]="r.visibility === 'private' && !canPublicFor(r)">
-                          {{ (r.visibility === 'public' ? 'Make private' : 'Make public') | t }}
-                        </button>
+                        @if (r.visibility !== 'friends' && r.ownerId !== null) {
+                          <button type="button" (click)="setVisibility(r, 'friends')">{{ 'Make friends only' | t }}</button>
+                        }
+                        @if (r.visibility !== 'private') {
+                          <button type="button" (click)="setVisibility(r, 'private')">{{ 'Make private' | t }}</button>
+                        }
+                        @if (r.visibility !== 'public') {
+                          <button type="button" (click)="setVisibility(r, 'public')" [disabled]="!canPublicFor(r)">{{ 'Make public' | t }}</button>
+                        }
                       }
                       @if (r.visibility === 'private') {
                         <button type="button" (click)="newLink(r)">{{ 'New secret link (removes viewers)' | t }}</button>
@@ -155,6 +174,47 @@ import { absoluteUrl, copyText } from '../../core/util';
         </table>
       </div>
     </div>
+
+    @if (auth.me()?.role === 'user') {
+      <h2 class="section">{{ "Friends' rooms" | t }}</h2>
+      @if (friendsRooms().length === 0) {
+        <p class="muted">{{ 'No friends are streaming to friends right now.' | t }}</p>
+      } @else {
+        <div class="card">
+          <div class="table-wrap">
+            <table class="list stack">
+              <thead>
+                <tr>
+                  <th>{{ 'Room' | t }}</th>
+                  <th>{{ 'Owner' | t }}</th>
+                  <th>{{ 'Status' | t }}</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (r of friendsRooms(); track r.slug) {
+                  <tr>
+                    <td>
+                      <b>{{ i18n.roomName({ name: r.name, ownerName: r.ownerName, autoName: r.autoName }) }}</b>
+                      <div class="muted slug">/r/{{ r.slug }}</div>
+                    </td>
+                    <td [attr.data-label]="'Owner' | t">{{ r.ownerName }}</td>
+                    <td [attr.data-label]="'Status' | t">
+                      @if (r.live) {
+                        <span class="badge live">{{ 'LIVE' | t }}</span> <span class="muted">{{ '{n} watching' | t: { n: r.viewers } }}</span>
+                      } @else {
+                        <span class="muted">{{ 'offline' | t }}</span>
+                      }
+                    </td>
+                    <td class="right"><a class="btn small primary" [routerLink]="['/r', r.slug]">{{ 'Watch' | t }}</a></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+      }
+    }
 
     @if (!auth.isAdmin()) {
       <!-- The list above only has the visitor's own rooms (the admin's has every room). -->
@@ -191,6 +251,9 @@ import { absoluteUrl, copyText } from '../../core/util';
     }
     .slug {
       font-size: 0.8rem;
+    }
+    .right {
+      text-align: right;
     }
     .actions {
       display: flex;
@@ -270,14 +333,16 @@ export class Rooms implements OnInit, OnDestroy {
   protected readonly auth = inject(AuthService);
   private readonly api = inject(ApiService);
   private readonly dialog = inject(DialogService);
+  private readonly router = inject(Router);
 
   protected readonly rooms = signal<RoomView[]>([]);
+  protected readonly friendsRooms = signal<FriendsRoom[]>([]);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly editing = signal<string | null>(null);
   protected readonly copied = signal<string | null>(null);
   protected newName = '';
-  protected newVisibility: 'public' | 'private' = 'private';
+  protected newVisibility: 'public' | 'private' | 'friends' = 'friends';
   protected editName = '';
   private timer?: ReturnType<typeof setInterval>;
 
@@ -285,6 +350,11 @@ export class Rooms implements OnInit, OnDestroy {
   /** Rooms in the list above, so the public list below does not repeat them. */
   protected readonly ownSlugs = computed(() => this.rooms().map((r) => r.slug));
   protected readonly canPublic = computed(() => this.auth.me()?.limits?.allowPublicRooms !== false);
+  /** Users need a redeemed access code to create rooms and stream; the admin and guests may always stream. */
+  protected readonly canStream = computed(() => {
+    const me = this.auth.me();
+    return me?.role !== 'user' || me?.canStream !== false;
+  });
   protected readonly i18n = inject(I18nService);
   private readonly shareSvc = inject(ShareService);
   protected readonly sharing = signal(false);
@@ -300,7 +370,7 @@ export class Rooms implements OnInit, OnDestroy {
     if (!this.auth.me()) return; // visitors only see the public rooms
     void this.load();
     this.timer = setInterval(() => void this.load(), 5000);
-    this.newVisibility = this.canPublic() ? 'public' : 'private';
+    this.newVisibility = this.auth.isAdmin() ? 'public' : 'friends';
   }
 
   ngOnDestroy(): void {
@@ -325,9 +395,15 @@ export class Rooms implements OnInit, OnDestroy {
       this.rooms.set((await this.api.get<{ rooms: RoomView[] }>('/api/rooms')).rooms);
     } catch (e: any) {
       this.error.set(e.message);
-    } finally {
-      this.loaded.set(true);
     }
+    if (this.auth.me()?.role === 'user') {
+      try {
+        this.friendsRooms.set((await this.api.get<{ rooms: FriendsRoom[] }>('/api/rooms/friends')).rooms);
+      } catch {
+        /* friends' rooms are a bonus: keep the page usable if they fail */
+      }
+    }
+    this.loaded.set(true);
   }
 
   private async act(fn: () => Promise<unknown>): Promise<void> {
@@ -341,6 +417,10 @@ export class Rooms implements OnInit, OnDestroy {
   }
 
   protected async share(): Promise<void> {
+    if (!this.canStream()) {
+      await this.router.navigateByUrl('/dashboard/account');
+      return;
+    }
     this.sharing.set(true);
     this.error.set(null);
     try {
@@ -380,9 +460,13 @@ export class Rooms implements OnInit, OnDestroy {
     });
   }
 
-  protected async toggleVisibility(r: RoomView): Promise<void> {
-    const next = r.visibility === 'public' ? 'private' : 'public';
-    if (next === 'private' && r.viewers > 0 && !(await this.dialog.confirm('Making this room private removes everyone who is watching. Continue?', { title: 'Make room private', confirmLabel: 'Make private' }))) return;
+  protected async setVisibility(r: RoomView, next: 'public' | 'private' | 'friends'): Promise<void> {
+    if (next !== 'public' && r.visibility !== next && r.viewers > 0) {
+      const confirm = next === 'friends'
+        ? this.dialog.confirm('Making this room friends only removes everyone who is not your friend. Continue?', { title: 'Make room friends only', confirmLabel: 'Make friends only' })
+        : this.dialog.confirm('Making this room private removes everyone who is watching. Continue?', { title: 'Make room private', confirmLabel: 'Make private' });
+      if (!(await confirm)) return;
+    }
     return this.act(() => this.api.patch(`/api/rooms/${r.id}`, { visibility: next }));
   }
 

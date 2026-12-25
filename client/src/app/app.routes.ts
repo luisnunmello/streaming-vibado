@@ -13,7 +13,9 @@ import { Studio } from './pages/dashboard/studio';
 import { Invite } from './pages/invite';
 import { Invites } from './pages/dashboard/invites';
 import { Login } from './pages/login';
+import { Register } from './pages/register';
 import { ChangelogPage } from './pages/changelog';
+import { Friends as FriendsPage } from './pages/dashboard/friends';
 import { Viewer } from './viewer/viewer';
 
 export const routes: Routes = [
@@ -21,6 +23,7 @@ export const routes: Routes = [
   { path: 'lobbies', redirectTo: 'dashboard/rooms' },
   { path: 'r/:slug', component: Viewer, title: 'Live stream' },
   { path: 'login', component: Login, title: 'Sign in' },
+  { path: 'register', component: Register, title: 'Create account' },
   { path: 'activate', component: Activate, title: 'Activate account' },
   { path: 'invite', component: Invite, title: 'Temporary invite' },
   { path: 'changelog', component: ChangelogPage, title: 'Changelog' },
@@ -34,6 +37,7 @@ export const routes: Routes = [
       { path: 'rooms', component: Rooms },
       { path: 'rooms/:slug', component: Studio, canActivate: [authGuard] },
       { path: 'referrals', component: Referrals, canActivate: [userGuard] },
+      { path: 'friends', component: FriendsPage, canActivate: [userGuard] },
       { path: 'account', component: Account, canActivate: [authGuard] },
       { path: 'invites', component: Invites, canActivate: [authGuard] },
       { path: 'users', component: Users, canActivate: [adminGuard] },

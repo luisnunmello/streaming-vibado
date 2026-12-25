@@ -29,6 +29,9 @@ import { StreamerService } from '../../core/streamer.service';
           @if (auth.isUser() && (auth.me()?.referrals?.quota ?? 0) > 0) {
             <a routerLink="/dashboard/referrals" routerLinkActive="on">{{ 'Referrals' | t }}</a>
           }
+          @if (auth.isUser()) {
+            <a routerLink="/dashboard/friends" routerLinkActive="on">{{ 'Friends' | t }}</a>
+          }
           @if (auth.isAdmin()) {
             <a routerLink="/dashboard/users" routerLinkActive="on">{{ 'Users' | t }}@if ((auth.me()?.pendingAppeals ?? 0) > 0) { <span class="badge warn" [title]="'Appeals waiting for an answer' | t">{{ auth.me()?.pendingAppeals }}</span> }</a>
             <a routerLink="/dashboard/presets" routerLinkActive="on">{{ 'Presets' | t }}</a>
@@ -66,11 +69,12 @@ import { StreamerService } from '../../core/streamer.service';
             <button type="button" class="btn small out" (click)="logout()">{{ 'Sign out' | t }}</button>
           }
         } @else {
+          <a routerLink="/register" class="link">{{ 'Create account' | t }}</a>
           <a routerLink="/activate" class="link keyl">{{ 'Have a key?' | t }}</a>
           <a routerLink="/login" class="btn small primary out">{{ 'Sign in' | t }}</a>
         }
       </div>
-      @if (auth.me() && !auth.me()?.restricted) {
+      @if (auth.me() && !auth.me()?.restricted && (auth.me()?.role !== 'user' || auth.me()?.canStream !== false)) {
         <button type="button" class="btn small primary share" [class.pulsing]="streamer.state() === 'live'" [disabled]="sharing" (click)="share()" [title]="'Go straight to your studio and pick a screen to share' | t">{{ 'Share screen' | t }}</button>
       }
       <button type="button" class="burger" [class.open]="menuOpen()" [attr.aria-expanded]="menuOpen()" [attr.aria-label]="'Menu' | t" (click)="menuOpen.set(!menuOpen())">
@@ -496,6 +500,11 @@ export class Shell implements OnInit, OnDestroy {
   private readonly i18n = inject(I18nService);
 
   protected async share(): Promise<void> {
+    const me = this.auth.me();
+    if (me?.role === 'user' && me.canStream === false) {
+      await this.router.navigateByUrl('/dashboard/account');
+      return;
+    }
     this.sharing = true;
     try {
       await this.shareSvc.shareScreen();

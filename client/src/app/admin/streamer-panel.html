@@ -64,12 +64,22 @@
             <div class="list" role="dialog" [attr.aria-label]="'Viewers' | t">
               <h2>{{ 'Watching now' | t }}</h2>
               <ul>
-                @for (n of s.viewerList().names; track $index) {
-                  <li>{{ n }}</li>
+                @for (p of s.viewerList().people; track $index) {
+                  <li>
+                    <span>{{ p.name }}</span>
+                    @if (canAddFriend(p)) {
+                      <button type="button" class="addf" [disabled]="addingFriend() === p.id" (click)="addFriend(p)">{{ 'Add friend' | t }}</button>
+                    } @else if (isFriend(p)) {
+                      <small class="isfriend">{{ 'friend' | t }}</small>
+                    }
+                  </li>
                 }
               </ul>
-              @if (s.viewerList().count > s.viewerList().names.length) {
-                <p class="more">{{ '+{n} more' | t: { n: s.viewerList().count - s.viewerList().names.length } }}</p>
+              @if (s.viewerList().count > s.viewerList().people.length) {
+                <p class="more">{{ '+{n} more' | t: { n: s.viewerList().count - s.viewerList().people.length } }}</p>
+              }
+              @if (friendError()) {
+                <p class="friend-error">{{ friendError() }}</p>
               }
             </div>
           }

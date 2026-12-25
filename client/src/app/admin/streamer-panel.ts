@@ -1,8 +1,11 @@
 import { Component, ElementRef, OnInit, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { AuthService } from '../core/auth.service';
+import { FriendsService } from '../core/friends.service';
 import { TPipe } from '../core/i18n.service';
 import { localControls } from '../core/stream-controls';
 import { StreamerService } from '../core/streamer.service';
 import { CODECS, type AudioMode, type Preset, type StreamSettings, fpsOptions, isPresetActive, resolutionOptions } from '../core/stream-settings';
+import type { ViewerPerson } from '../core/models';
 import { BrowserWarning } from '../shared/browser-warning';
 import { ControlBar } from '../shared/control-bar';
 
@@ -15,6 +18,8 @@ import { ControlBar } from '../shared/control-bar';
 })
 export class StreamerPanel implements OnInit {
   protected readonly s = inject(StreamerService);
+  protected readonly auth = inject(AuthService);
+  protected readonly friends = inject(FriendsService);
   /** The settings live in the service, so the preview controls and other tabs change the same thing. */
   protected readonly settings = this.s.settings;
   protected readonly local = localControls(this.s);
@@ -43,6 +48,30 @@ export class StreamerPanel implements OnInit {
   protected readonly audioHint = computed(() => this.audioModes.find((m) => m.value === this.settings().audioMode)?.hint ?? '');
   /** The "who is watching" list under the viewer count. */
   protected readonly showViewers = signal(false);
+  protected readonly addingFriend = signal<number | null>(null);
+  protected readonly friendError = signal<string | null>(null);
+
+  protected canAddFriend(p: ViewerPerson): boolean {
+    const me = this.auth.me();
+    return me?.role === 'user' && p.id !== null && p.id !== me.userId && !this.friends.isFriend(p.id);
+  }
+
+  protected isFriend(p: ViewerPerson): boolean {
+    return this.friends.isFriend(p.id);
+  }
+
+  protected async addFriend(p: ViewerPerson): Promise<void> {
+    if (p.id === null || this.addingFriend() !== null) return;
+    this.addingFriend.set(p.id);
+    this.friendError.set(null);
+    try {
+      await this.friends.add({ id: p.id });
+    } catch (e: any) {
+      this.friendError.set(e?.message ?? String(e));
+    } finally {
+      this.addingFriend.set(null);
+    }
+  }
 
   protected onDocClick(e: MouseEvent): void {
     if (this.showViewers() && !(e.target as Element | null)?.closest?.('.people')) this.showViewers.set(false);

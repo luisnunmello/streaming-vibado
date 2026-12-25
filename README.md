@@ -16,16 +16,18 @@ streamer browser ──WebRTC──▶ mediasoup (server) ──WebRTC──▶ 
 | Address | Who | What |
 |---|---|---|
 | `/`, `/dashboard/rooms` | everyone | The rooms page: visitors see the public rooms (live ones first); signed-in users also manage their own rooms. `/lobbies` redirects here |
-| `/r/<room>` | everyone | Watch a room. Private rooms need their secret link (`/r/<room>?key=…`) |
+| `/r/<room>` | everyone | Watch a room. Friends-only rooms need to be a friend of the owner; private rooms need their secret link (`/r/<room>?key=…`) |
 | `/r/main` | everyone | The admin's permanent room |
-| `/login`, `/activate` | everyone | Sign in; activate an account with a key |
-| `/dashboard/rooms` | admin, users | Create, rename, make public/private, copy link, new secret link, stop, delete |
+| `/login`, `/register`, `/activate` | everyone | Sign in; create an account without a code; activate an account with a key |
+| `/dashboard/rooms` | admin, users | Create, rename, change access (friends/private/public), copy link, new secret link, stop, delete |
 | `/dashboard/rooms/<room>` | room owner | **Studio**: stream into the room |
+| `/dashboard/friends` | users | Your friends, add by name, remove, and watch a friend's live room |
 | `/dashboard/referrals` | users with referrals | Create and revoke referral keys |
-| `/dashboard/account` | admin, users | Change password, see your limits and usage |
-| `/dashboard/users` | admin | Create users, give them a limit preset (or custom limits), edit referrals, reset passwords, disable, delete |
+| `/dashboard/account` | admin, users | Change password, redeem a streaming access code, see your limits and usage |
+| `/dashboard/users` | admin | Create users, give them a limit preset (or custom limits), allow/disable streaming, edit referrals, reset passwords, disable, delete |
 | `/dashboard/presets` | admin | Limit presets: create, edit (users on the preset update at once), choose the default, delete |
 | `/dashboard/bandwidth` | admin | Live traffic, active rooms, protection settings, pause switch |
+| `/changelog` | everyone | The full changelog (also linked in the header) |
 
 ## Run locally (development)
 
@@ -42,26 +44,29 @@ Screen capture only works on `localhost` or HTTPS, so use `localhost` (not a LAN
 
 Testing from another device on your LAN: the server announces your LAN IP to browsers automatically. If it picks the wrong network adapter, set `MEDIASOUP_ANNOUNCED_IP`. Viewing works over plain HTTP; streaming from a non-localhost address needs HTTPS.
 
-Tests: `npm --prefix server test` starts the real server against a temporary database and checks accounts, keys, referrals, limits, rooms and the per-IP cap.
+Tests: `npm --prefix server test` starts the real server against a temporary database and checks accounts, keys, referrals, limits, rooms, friends, open registration and the per-IP cap.
 
 ## Accounts, keys and referrals
 
 1. **Admin** signs in as `admin` with the master password (change it under *Account*).
-2. **Admin → Users → New user:** enter a name, how many referrals the user may create, and (optionally) their limits. The server generates a random key such as `K7QM-2XWD-9PFA-R4TN`, shown **once**. Send it, or the activation link, to the person. Keys expire after 7 days and can be reissued.
-3. **The user** opens the link (or `/activate`), enters the key and **chooses their own password**. They then sign in with their name and that password.
-4. **Referrals:** a user with a referral quota creates keys under *Referrals*. Each key lets one person create an account (they choose their own name and password). Revoking an unused key frees the slot; keys expire after 14 days.
-5. **Invited users** cannot invite anyone, and their limits can never exceed those of the user who invited them. Disabling a user can optionally disable everyone they invited.
-6. **Forgot a password?** Users: *Users → Edit → Reset password* gives a new activation key. Admin: see below.
+2. **Anyone can create an account** from **Create account** on the sign-in page, without a code. That account can sign in, watch streams and make friends, but **cannot create rooms or stream** until it redeems an access code. Streamers need a redeemed code.
+3. **Admin → Users → New user:** enter a name, how many referrals the user may create, and (optionally) their limits. The server generates a random key such as `K7QM-2XWD-9PFA-R4TN`, shown **once**. Send it, or the activation link, to the person. Keys expire after 7 days and can be reissued.
+4. **With a key**, the person either opens the link (or `/activate`), enters the key and **chooses their own password**, or, if they already created an account, enters the key under *Account → Streaming access*. Either way the account can stream. They then sign in with their name and password.
+5. **Referrals:** a user with a referral quota creates keys under *Referrals*. Each key lets one person create an account or lets an existing account unlock streaming. Revoking an unused key frees the slot; keys expire after 14 days.
+6. **Invited users** cannot invite anyone, and their limits can never exceed those of the user who invited them. Disabling a user can optionally disable everyone they invited.
+7. **Forgot a password?** Users: *Users → Edit → Reset password* gives a new activation key. Admin: see below.
+8. **Admin control:** *Users → Edit* has **Allow streaming** / **Disable streaming** to grant or take away streaming access without a key; disabling it also ends the user's running stream.
 
-Keys are stored hashed, so they cannot be shown again after creation. Activation attempts are rate-limited.
+Keys are stored hashed, so they cannot be shown again after creation. Activation attempts are rate-limited, and so are code redemptions and new account registrations.
 
 ## Rooms
 
 - A room has a stable address and exists until its owner deletes it; it is "live" while the owner streams.
-- **Public** rooms are listed in `/lobbies`. **Private** rooms are unlisted and reachable only through their **secret link**. Generating a new link kills the old one and removes current viewers.
-- The owner (or the admin) can rename, change visibility, stop a stream, or delete the room. The admin can manage every room.
-- **One room only:** a user whose limit is a single room does not name it: it is "<name>'s room" and follows the user's name if they change it. Only its privacy is configurable.
-- **Share screen:** the button in the header and on the Rooms page goes straight to the studio of your room (the last one you used, or your first one, which is created for you if you have none) and opens the screen picker. If the browser no longer counts the click as a gesture, use the Start button.
+- **Public** rooms are listed in `/lobbies`. **Friends** rooms (the default for new rooms) are unlisted and reachable only by the owner's friends. **Private** rooms are unlisted and reachable only through their **secret link**. Generating a new link kills the old one and removes current viewers.
+- The owner (or the admin) can rename, change access, stop a stream, or delete the room. The admin can manage every room.
+- **One room only:** a user whose limit is a single room does not name it: it is "<name>'s room" and follows the user's name if they change it. Only its access is configurable.
+- **Share screen:** the button in the header and on the Rooms page goes straight to the studio of your room (the last one you used, or your first one, which is created for you if you have none) and opens the screen picker. If the browser no longer counts the click as a gesture, use the Start button. Accounts without streaming access see *Redeem an access code* instead.
+- **Friends:** adding someone makes you friends both ways. Add a signed-in viewer from the viewer list in the studio (or on the room page while watching), or by name under *Friends*. Friends can watch each other's friends-only rooms: the *Friends* page lists a friend's live room, and *Friends' rooms* on the Rooms page shows friends-only rooms you can watch.
 - **Languages:** the interface is available in English and Portuguese (EN / PT switch in the header; the choice is remembered, and the browser language is the default). Translations live in `client/src/app/core/i18n-pt.ts`, keyed by the English text, so a missing entry simply shows in English.
 
 ## Limits and bandwidth protection

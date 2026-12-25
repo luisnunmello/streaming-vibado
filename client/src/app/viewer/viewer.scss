@@ -451,8 +451,22 @@ video {
     li {
       padding: 0.15rem 0;
       overflow-wrap: anywhere;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.4rem;
       &.me {
         font-weight: 700;
+      }
+      .addf {
+        flex: 0 0 auto;
+        padding: 1px 5px;
+        border: 1px solid #ffffff40;
+        border-radius: 5px;
+        background: #ffffff1f;
+        color: #fff;
+        font-size: 11px;
+        cursor: pointer;
       }
     }
     small,
